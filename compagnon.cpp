@@ -47,7 +47,7 @@ constexpr double FEET = 12;        // marge entre les pieds et le bord de l'écr
 constexpr double CENTER_UP = 36;   // centre du corps, au-dessus des pieds
 // Taille du perso (1 = normale). La fenêtre garde sa taille pour la bulle,
 // seul le dessin du perso est réduit.
-double SCALE = 1.0;
+double SCALE = 1 / 1.5;  // « Petit » par défaut
 struct TailleOpt { const char *name; double scale; };
 const TailleOpt TAILLES[] = {{"Normal", 1.0}, {"Petit (÷ 1,5)", 1 / 1.5}, {"Tout petit (÷ 2)", 0.5}};
 
@@ -261,7 +261,7 @@ public:
             // préférences gardées d'une session à l'autre (~/.config/compagnon/compagnon.conf)
             colorIndex = std::clamp(settings.value("couleur", 0).toInt(), 0, RAINBOW);
             climbEnabled = settings.value("contour", true).toBool();
-            SCALE = std::clamp(settings.value("taille", 1.0).toDouble(), 0.3, 1.0);
+            SCALE = std::clamp(settings.value("taille", 1 / 1.5).toDouble(), 0.3, 1.0);
             x = geo.x() + randint(0, std::max(1, geo.width() - W));
             y = ground();
         } else {

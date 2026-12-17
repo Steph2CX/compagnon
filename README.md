@@ -24,7 +24,7 @@ doucement de teinte. La couleur choisie est gardée d'une session à l'autre.
 
 ### Taille
 
-Clic droit → **Taille** : normal, petit (÷ 1,5) ou tout petit (÷ 2). Le réglage
+Clic droit → **Taille** : normal, petit (÷ 1,5, par défaut) ou tout petit (÷ 2). Le réglage
 s'applique à tous les doubles et est gardé d'une session à l'autre.
 
 ### Les doubles
