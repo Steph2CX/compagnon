@@ -438,7 +438,7 @@ private:
 };
 
 enum class State { Idle, Walk, Sleep, Air, Thrown, Drag, Dance, Wave, Roll, Stretch, Look,
-                   Spin, Laugh, Sneeze, Meditate, Tap };
+                   Spin, Laugh, Sneeze, Meditate, Tap, Juggle, Hiccup, Gum, Shiver, Butterfly, Read };
 
 // ----------------------------------------------------------------- les doubles
 constexpr int MAX_CLONES = 8;  // chaque double coûte ~1 % de CPU
@@ -967,6 +967,49 @@ private:
         say(choice({"Bon... on fait quoi ?", "Je m'ennuie un peu...", "Tic, tac, tic, tac...", "Il se passe quelque chose ?"}), 2.5);
     }
 
+    void juggle() {
+        setState(State::Juggle, uniform(4, 6));
+        say(choice({"Regarde, je jongle !", "Un, deux, trois... hop !", "Je m'entraîne pour le cirque."}), 2);
+    }
+
+    void hiccup() {
+        setState(State::Hiccup, 3.6);
+        hicCount = -1;
+    }
+
+    void bubbleGum() {
+        setState(State::Gum, 3.2);
+        gumPopped = false;
+        if (random01() < 0.5) say("Regarde ma bulle...", 1.5);
+    }
+
+    void shiver() {
+        setState(State::Shiver, 3);
+        say(choice({"Brrr ! Il fait froid ici !", "Brrr... quelqu'un a ouvert la fenêtre ?", "Je grelotte !",
+                    "Il me faudrait une écharpe..."}), 2.5);
+    }
+
+    void butterfly() {
+        setState(State::Butterfly, uniform(5, 7));
+        butterflySeed = uniform(0, 10);
+        say(choice({"Oh, un papillon !", "Coucou, petit papillon !", "Qu'il est joli..."}), 2.2);
+    }
+
+    void readBook() {
+        setState(State::Read, uniform(6, 9));
+        say(choice({"Chut, je lis.", "Un bon livre, rien de tel.", "Ce chapitre est passionnant !",
+                    "« Il était une fois un petit compagnon... »"}), 2.5);
+    }
+
+    // Position du papillon (repère du perso) à l'instant at de l'animation.
+    QPointF butterflyPos(double at, double cx, double top) const {
+        const double s = butterflySeed;
+        const double in = std::min(1.0, at / 50.0);  // il arrive de loin
+        double px = cx + std::sin(at * 0.045 + s) * 42 + facing * (1 - in) * 90;
+        double py = top - 22 + std::sin(at * 0.07 + s * 2) * 14 - (1 - in) * 50;
+        return {px, py};
+    }
+
     // Change un accessoire au hasard (en mettre, en changer ou en enlever).
     void randomOutfitChange() {
         const int slot = randint(0, 3);
@@ -1078,7 +1121,9 @@ private:
         else if (turning || state == State::Walk || state == State::Dance || state == State::Wave ||
                  state == State::Stretch || state == State::Look || state == State::Spin ||
                  state == State::Laugh || state == State::Sneeze || state == State::Meditate ||
-                 state == State::Tap || t < heartsUntil)
+                 state == State::Tap || state == State::Juggle || state == State::Hiccup ||
+                 state == State::Gum || state == State::Shiver || state == State::Butterfly ||
+                 state == State::Read || t < heartsUntil)
             fps = FPS_WALK;
         else if (state == State::Sleep)
             fps = FPS_SLEEP;
@@ -1148,19 +1193,31 @@ private:
                 stretch();
             } else if (r < 0.67) {
                 lookAround();
-            } else if (r < 0.70) {
+            } else if (r < 0.69) {
                 flip();
-            } else if (r < 0.73) {
+            } else if (r < 0.71) {
                 spin();
-            } else if (r < 0.76) {
+            } else if (r < 0.73) {
                 laugh();
-            } else if (r < 0.79) {
+            } else if (r < 0.75) {
                 sneeze();
-            } else if (r < 0.82) {
+            } else if (r < 0.77) {
                 meditate();
-            } else if (r < 0.85) {
+            } else if (r < 0.79) {
                 tapFoot();
-            } else if (r < 0.94) {
+            } else if (r < 0.81) {
+                juggle();
+            } else if (r < 0.83) {
+                hiccup();
+            } else if (r < 0.85) {
+                bubbleGum();
+            } else if (r < 0.865) {
+                shiver();
+            } else if (r < 0.88) {
+                butterfly();
+            } else if (r < 0.895) {
+                readBook();
+            } else if (r < 0.95) {
                 spin(true);  // change de tenue tout seul
             } else {
                 setState(State::Idle, 3);
@@ -1185,9 +1242,13 @@ private:
                 lookAround();
             } else if (r < 0.89) {
                 laugh();
-            } else if (r < 0.91) {
+            } else if (r < 0.905) {
                 sneeze();
-            } else if (r < 0.94) {
+            } else if (r < 0.92) {
+                hiccup();
+            } else if (r < 0.935) {
+                butterfly();
+            } else if (r < 0.95) {
                 spin(true);
             } else {
                 setState(State::Idle, 3);
@@ -1429,6 +1490,20 @@ private:
             squash = 0.6;
             say(choice({"ATCHOUM !", "ATCHAAA !", "Atchoum ! Pardon."}), 1.8);
         }
+        if (state == State::Hiccup) {
+            const int n = int((t - animStart - 10) / 30);
+            if (n > hicCount && n < 4 && t - animStart >= 10) {
+                hicCount = n;
+                squash = -0.25;
+                say(n < 3 ? "Hic !" : choice({"Hic ! ...Ça passera.", "Hic ! Qui m'a fait peur ?", "Hic ! Bon, un verre d'eau..."}),
+                    n < 3 ? 0.8 : 2);
+            }
+        }
+        if (state == State::Gum && !gumPopped && t - animStart >= 72) {
+            gumPopped = true;
+            squash = 0.3;
+            say(choice({"POP !", "Oups, ça colle !", "Pop ! J'en ai partout."}), 1.6);
+        }
         if (state == State::Spin && spinOutfit && !spinDone && t - animStart >= 32) {
             spinDone = true;  // au milieu de la pirouette : hop, nouvelle tenue
             randomOutfitChange();
@@ -1550,6 +1625,12 @@ private:
         QAction *aSneeze = anim->addAction("Éternue");
         QAction *aMeditate = anim->addAction("Médite");
         QAction *aTap = anim->addAction("Tape du pied");
+        QAction *aJuggle = anim->addAction("Jongle");
+        QAction *aHiccup = anim->addAction("Le hoquet");
+        QAction *aGum = anim->addAction("Bulle de chewing-gum");
+        QAction *aShiver = anim->addAction("Grelotte");
+        QAction *aButterfly = anim->addAction("Joue avec un papillon");
+        QAction *aRead = anim->addAction("Lit un livre");
         QAction *aOutfit = anim->addAction("Change de tenue");
         aFlip->setEnabled(floor);
         aMeditate->setEnabled(floor);
@@ -1687,6 +1768,18 @@ private:
             meditate();
         } else if (a == aTap) {
             tapFoot();
+        } else if (a == aJuggle) {
+            juggle();
+        } else if (a == aHiccup) {
+            hiccup();
+        } else if (a == aGum) {
+            bubbleGum();
+        } else if (a == aShiver) {
+            shiver();
+        } else if (a == aButterfly) {
+            butterfly();
+        } else if (a == aRead) {
+            readBook();
         } else if (a == aOutfit) {
             spin(true);
         } else if (a == aSpell) {
@@ -1884,9 +1977,16 @@ private:
         const bool sneezing = state == State::Sneeze;
         const bool meditating = state == State::Meditate;
         const bool tapping = state == State::Tap;
+        const bool juggling = state == State::Juggle;
+        const bool hiccuping = state == State::Hiccup;
+        const bool chewing = state == State::Gum;
+        const bool shivering = state == State::Shiver;
+        const bool watchingFly = state == State::Butterfly;
+        const bool reading = state == State::Read;
         const bool airborne = !onGround() && !dragged;
         const bool loved = t < heartsUntil;
         const double at = t - animStart;  // temps écoulé dans l'animation (pas de 1/40 s)
+        const double hicK = hiccuping && at >= 10 && at < 130 ? std::max(0.0, 1 - std::fmod(at - 10, 30) / 7.0) : 0;
 
         QColor cBody, cDark, cLight;
         colors(cBody, cDark, cLight);
@@ -1936,6 +2036,10 @@ private:
             p.translate(std::sin(at * 1.3) * 1.5, -std::abs(std::sin(at * 0.7)) * 2.5);
         } else if (sneezing && at >= 48 && at < 62) {  // le recul de l'éternuement
             p.translate(-facing * (62 - at) * 0.4, 0);
+        } else if (shivering) {  // il tremble de froid
+            p.translate(std::sin(at * 2.6) * 1.6, 0);
+        } else if (hiccuping) {  // petit sursaut à chaque « hic »
+            p.translate(0, -hicK * 6);
         }
         if (flipping && airborne) {  // salto : un tour complet autour du centre du corps
             double c = base - legsH - 26;
@@ -2074,12 +2178,12 @@ private:
 
         const double eyes[2] = {-11, 11};
         const bool happy = dancing || waving || loved || laughing;
-        const bool eyesShut = meditating || (sneezing && at >= 40 && at < 66);
+        const bool eyesShut = meditating || (sneezing && at >= 40 && at < 66) || (shivering && std::fmod(at, 40) < 22);
         p.setBrush(INK);
         if (sleeping || stretching || eyesShut || (blink > 0 && !dragged && !happy)) {
             p.setPen(QPen(INK, 2.5, Qt::SolidLine, Qt::RoundCap));
             for (double ex : eyes) p.drawLine(QPointF(fx + ex - 4, ey), QPointF(fx + ex + 4, ey));
-        } else if (dragged || rolling) {
+        } else if (dragged || rolling || hicK > 0.3 || (chewing && gumPopped && at < 100)) {  // yeux ronds, surpris
             p.setPen(QPen(INK, 2));
             p.setBrush(Qt::white);
             for (double ex : eyes) p.drawEllipse(QPointF(fx + ex, ey), 6, 6);
@@ -2113,6 +2217,20 @@ private:
             double lx = 0, ly = 0;
             if (looking) {
                 lx = std::sin(at * 0.12) * 3.5;
+            } else if (juggling) {  // il suit les balles des yeux
+                lx = std::sin(at * 0.11) * 2.5;
+                ly = -2.4;
+            } else if (reading) {  // yeux baissés sur le livre, qui suivent les lignes
+                lx = -2 + std::fmod(at * 0.05, 1.0) * 4;
+                ly = 2.2;
+            } else if (chewing && !gumPopped) {  // il louche sur sa bulle
+                lx = facing * 0.5;
+                ly = 2.4;
+            } else if (watchingFly) {
+                QPointF d = butterflyPos(at, cx, body.top()) - QPointF(fx, ey);
+                double dist = std::max(1.0, std::hypot(d.x(), d.y()));
+                lx = d.x() / dist * 2.8;
+                ly = d.y() / dist * 2.4;
             } else if (state == State::Idle || state == State::Walk) {
                 QPointF m = p.worldTransform().inverted().map(QPointF(mapFromGlobal(QCursor::pos())));
                 QPointF d = m - QPointF(fx, ey);
@@ -2139,7 +2257,18 @@ private:
             p.setBrush(INK);
             double mh = at < 48 ? 3 + at / 48.0 * 4 : (at < 62 ? 9 : 3);
             p.drawEllipse(QRectF(fx - 4 + facing * 2, my - 2, 8, mh));
-        } else if (tapping || pushing) {
+        } else if (shivering) {  // dents qui claquent : zigzag
+            QPolygonF z;
+            for (int i = 0; i <= 6; ++i)
+                z << QPointF(fx - 6 + i * 2, my + 1 + ((i + int(at * 0.5)) % 2 ? -1.5 : 1.5));
+            p.drawPolyline(z);
+        } else if (chewing && !gumPopped) {
+            p.setBrush(INK);
+            p.drawEllipse(QRectF(fx - 2.5 + facing * 2, my - 1, 5, 4));
+        } else if (hiccuping && hicK > 0.3) {
+            p.setBrush(INK);
+            p.drawEllipse(QRectF(fx - 3, my - 2, 6, 6));
+        } else if (tapping || pushing || reading) {
             p.drawLine(QPointF(fx - 4, my + 1), QPointF(fx + 4, my + 1));
         } else if (meditating) {
             QPainterPath mouth;
@@ -2164,6 +2293,60 @@ private:
             mouth.moveTo(fx - 5, my);
             mouth.quadTo(fx, my + 5, fx + 5, my);
             p.drawPath(mouth);
+        }
+
+        // bulle de chewing-gum qui gonfle, puis éclate et colle sur le visage
+        if (chewing) {
+            p.setPen(QPen(QColor(220, 90, 150), 1.5));
+            if (!gumPopped) {
+                double r = 3 + std::min(1.0, at / 70.0) * 15 + std::sin(at * 0.6) * 0.5;
+                QRadialGradient g(QPointF(fx + facing * 2 - r * 0.3, my + 1 - r * 0.3), r * 1.3);
+                g.setColorAt(0, QColor(255, 200, 225, 235));
+                g.setColorAt(1, QColor(250, 130, 185, 235));
+                p.setBrush(g);
+                p.drawEllipse(QPointF(fx + facing * 2, my + 1), r, r);
+                p.setPen(Qt::NoPen);
+                p.setBrush(QColor(255, 255, 255, 170));
+                p.drawEllipse(QPointF(fx + facing * 2 - r * 0.4, my + 1 - r * 0.4), r * 0.22, r * 0.15);
+            } else if (at < 120) {
+                QColor c(250, 140, 190, int(230 * std::min(1.0, (120 - at) / 20.0)));
+                p.setPen(Qt::NoPen);
+                p.setBrush(c);
+                const double blob[6][3] = {{0, 3, 6}, {-14, -2, 4}, {13, -1, 4.5}, {-6, -9, 3}, {8, 10, 3}, {-20, 6, 2.5}};
+                for (auto &b : blob) p.drawEllipse(QPointF(fx + b[0], my + b[1]), b[2], b[2] * 0.8);
+            }
+        }
+
+        // livre ouvert tenu devant lui
+        if (reading) {
+            const double bkW = 44, bkH = 26, byy = my + 6;
+            QColor cover(70, 110, 170);
+            p.setPen(QPen(cover.darker(140), 2, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+            p.setBrush(cover);
+            p.drawRoundedRect(QRectF(cx - bkW / 2 - 2, byy - 1, bkW + 4, bkH + 3), 3, 3);
+            p.setPen(QPen(QColor(150, 140, 120), 1));
+            p.setBrush(QColor(252, 248, 236));
+            p.drawRect(QRectF(cx - bkW / 2, byy, bkW / 2, bkH));
+            p.drawRect(QRectF(cx, byy, bkW / 2, bkH));
+            p.setPen(QPen(QColor(150, 150, 160), 1));
+            for (int i = 0; i < 4; ++i) {
+                double ly = byy + 6 + i * 5;
+                p.drawLine(QPointF(cx - bkW / 2 + 4, ly), QPointF(cx - 4, ly));
+                p.drawLine(QPointF(cx + 4, ly), QPointF(cx + bkW / 2 - 4 - (i == 3 ? 8 : 0), ly));
+            }
+            // de temps en temps, il tourne la page
+            double fp = std::fmod(at, 120.0);
+            if (fp < 14) {
+                double w = std::cos(fp / 14.0 * M_PI) * bkW / 2;  // de droite à gauche
+                p.setPen(QPen(QColor(150, 140, 120), 1));
+                p.setBrush(QColor(255, 252, 242));
+                p.drawRect(QRectF(cx + std::min(0.0, w), byy - 1, std::abs(w), bkH));
+            }
+            // les petites mains qui tiennent le livre
+            p.setPen(QPen(cDark, 2));
+            p.setBrush(cBody);
+            p.drawEllipse(QPointF(cx - bkW / 2 - 1, byy + bkH * 0.55), 5, 5);
+            p.drawEllipse(QPointF(cx + bkW / 2 + 1, byy + bkH * 0.55), 5, 5);
         }
 
         // accessoires
@@ -2197,6 +2380,62 @@ private:
                 c.setAlpha(int(255 * (1 - kk)));
                 p.setPen(c);
                 p.drawText(QPointF(cx + 30 + kk * 20, body.top() - kk * 40), "z");
+            }
+        }
+
+        // balles de jonglage (cascade à trois balles)
+        if (juggling) {
+            const QColor bc[3] = {QColor(235, 80, 80), QColor(80, 170, 230), QColor(250, 200, 60)};
+            const double period = 54;  // durée d'un cycle complet
+            for (int i = 0; i < 3; ++i) {
+                double ph = std::fmod(at + i * period / 3, period) / period;  // 0..1
+                // une moitié du cycle : lancer de gauche à droite ; l'autre : de droite à gauche
+                double half = ph < 0.5 ? ph * 2 : (ph - 0.5) * 2;
+                double from = ph < 0.5 ? -1 : 1;
+                double bx = cx + from * 22 * (1 - 2 * half);
+                double by = body.top() + 14 - std::sin(half * M_PI) * 58;
+                p.setPen(QPen(bc[i].darker(140), 1.5));
+                p.setBrush(bc[i]);
+                p.drawEllipse(QPointF(bx, by), 5.5, 5.5);
+                p.setPen(Qt::NoPen);
+                p.setBrush(QColor(255, 255, 255, 150));
+                p.drawEllipse(QPointF(bx - 1.8, by - 1.8), 1.6, 1.3);
+            }
+        }
+
+        // le papillon qui volette autour de lui
+        if (watchingFly) {
+            QPointF b = butterflyPos(at, cx, body.top());
+            double flap = 0.3 + 0.7 * std::abs(std::sin(at * 0.5));  // battement d'ailes
+            QColor wing = QColor::fromHsv(int(butterflySeed * 36) % 360, 150, 245);
+            p.save();
+            p.translate(b);
+            p.rotate(std::sin(at * 0.045 + butterflySeed) * 15);
+            p.setPen(QPen(wing.darker(150), 1));
+            p.setBrush(wing);
+            for (int sgn : {-1, 1}) {  // grande aile en haut, petite en bas, de chaque côté
+                const double w1 = 9 * flap, w2 = 6.5 * flap;
+                p.drawEllipse(QRectF(sgn > 0 ? 0.5 : -w1 - 0.5, -8, w1, 9));
+                p.drawEllipse(QRectF(sgn > 0 ? 0.5 : -w2 - 0.5, 0, w2, 6.5));
+            }
+            p.setPen(QPen(INK, 1.8, Qt::SolidLine, Qt::RoundCap));
+            p.drawLine(QPointF(0, -5), QPointF(0, 5));
+            p.setPen(QPen(INK, 0.8));
+            p.drawLine(QPointF(0, -5), QPointF(-2.5, -9));
+            p.drawLine(QPointF(0, -5), QPointF(2.5, -9));
+            p.restore();
+        }
+
+        // flocons quand il grelotte
+        if (shivering) {
+            zFont.setPointSizeF(9);
+            p.setFont(zFont);
+            for (int i = 0; i < 5; ++i) {
+                double kk = std::fmod(at * 0.012 + i / 5.0, 1.0);
+                QColor c(150, 190, 235, int(230 * (1 - kk * kk)));
+                p.setPen(c);
+                double fxx = cx - 45 + i * 22 + std::sin(at * 0.05 + i) * 5;
+                p.drawText(QPointF(fxx, body.top() - 40 + kk * 70), "❄");
             }
         }
 
@@ -2897,6 +3136,9 @@ private:
     double flipStart = 0;
     bool spinOutfit = false, spinDone = false;  // pirouette avec changement de tenue
     bool sneezed = false;
+    int hicCount = -1;         // hoquet : nombre de « hic » déjà faits
+    bool gumPopped = false;    // la bulle de chewing-gum a éclaté
+    double butterflySeed = 0;  // trajectoire du papillon
     // il pousse la souris
     bool pushing = false;
     int pushFails = 0;

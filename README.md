@@ -33,6 +33,12 @@ souvient. Sur X11, Windows ou macOS, l'option est cochée d'office et peut être
 
 ![Salto, pirouette, rire, éternuement, méditation…](docs/animations2.png)
 
+Il jongle avec trois balles, a le hoquet (« Hic ! »), gonfle des bulles de chewing-gum
+qui lui éclatent à la figure, grelotte sous les flocons, joue avec un papillon et lit
+un livre en tournant les pages.
+
+![Jonglage, hoquet, chewing-gum, froid, papillon, lecture](docs/animations3.png)
+
 Ses pattes sont articulées (cuisse, genou, tibia, coussinet) : les pieds restent posés
 au sol pendant la marche, se lèvent l'un après l'autre et se replient en vol.
 
