@@ -44,7 +44,7 @@ constexpr int W = 220, H = 175;    // au sol
 constexpr int HC = 190;            // au plafond (largeur W)
 constexpr int WW = 280, HW = 160;  // sur un mur
 constexpr double FEET = 12;        // marge entre les pieds et le bord de l'écran
-constexpr double CENTER_UP = 36;   // centre du corps, au-dessus des pieds
+constexpr double CENTER_UP = 40;   // centre du corps, au-dessus des pieds
 // Taille du perso (1 = normale). La fenêtre garde sa taille pour la bulle,
 // seul le dessin du perso est réduit.
 double SCALE = 1 / 1.5;  // « Petit » par défaut
@@ -1142,7 +1142,7 @@ private:
             bw += (1 - beat) * 4;
         }
 
-        const double legsH = 10;
+        const double legsH = 14;
         double bodyBottom = base - legsH - bob;
         QRectF body(cx - bw / 2, bodyBottom - bh, bw, bh);
 
@@ -1165,28 +1165,34 @@ private:
             p.translate(-cx, -c);
         }
 
-        // pattes
-        p.setPen(Qt::NoPen);
-        p.setBrush(cDark);
-        const double legX[4] = {-22, -8, 8, 22};
-        for (int i = 0; i < 4; ++i) {
-            double ph = phase + (i % 2) * M_PI;
-            double off = walking ? std::sin(ph) * 4 : 0;
-            double lift = walking ? std::max(0.0, std::sin(ph)) * 3 : 0;
-            double ly = bodyBottom - 2;
-            double lh = legsH + 2 - lift;
+        // pattes articulées : hanche cachée sous le corps, genou, pied posé au sol
+        const double legX[4] = {-21, -8, 8, 21};
+        const double seg = (legsH + 4) / 2.0 * 1.13;  // longueur cuisse = tibia (genoux un peu pliés)
+        const int order[4] = {1, 2, 0, 3};             // pattes du fond d'abord, devant ensuite
+        for (int i : order) {
+            const bool inner = i == 1 || i == 2;
+            QPointF hip(cx + legX[i] * 0.92, bodyBottom - 4);
+            QPointF foot(cx + legX[i], base);
+            const double ph = phase + (i % 2) * M_PI;
+            if (walking) {
+                // appui : le pied reste au sol et recule ; envol : il se lève et revient devant
+                foot.rx() += -facing * std::cos(ph) * 5;
+                foot.ry() -= std::max(0.0, std::sin(ph)) * 4;
+            } else if (dancing) {
+                double sd = std::sin(at * 0.2 + (i % 2) * M_PI);
+                foot.rx() += sd * 2;
+                foot.ry() -= std::max(0.0, sd) * 5;
+            }
             if (dragged) {  // pattes qui pendouillent
-                off = std::sin(t * 0.3 + i) * 3;
-                lh += 5;
+                foot = hip + QPointF(std::sin(t * 0.3 + i) * 3, seg * 1.95);
+            } else if (rolling) {  // pattes rentrées
+                foot = hip + QPointF(0, seg * 0.9);
+            } else if (airborne) {  // repliées en vol
+                foot = hip + QPointF(-facing * 2, seg * 1.35);
             }
-            if (dancing) {  // petits pas de danse
-                double s = std::sin(at * 0.2 + (i % 2) * M_PI);
-                off = s * 3;
-                lh = legsH + 2 + bob - std::max(0.0, s) * 4;
-            }
-            if (airborne) lh -= 3;
-            if (rolling) lh = 5;  // pattes rentrées
-            p.drawRoundedRect(QRectF(cx + legX[i] + off - 4, ly, 8, lh), 3, 3);
+            QColor legCol = inner ? cBody.darker(125) : cBody.darker(106);
+            QColor pawCol = inner ? cDark.darker(115) : cDark;
+            drawLeg(p, hip, foot, seg, facing, legCol, cDark, pawCol, cLight);
         }
 
         // antenne en étoile
@@ -1333,6 +1339,45 @@ private:
         }
     }
 
+    // Une patte en deux segments (cuisse + tibia) avec un genou calculé par
+    // cinématique inverse, puis un petit coussinet au bout.
+    void drawLeg(QPainter &p, QPointF hip, QPointF foot, double seg, int kneeDir, const QColor &fill,
+                 const QColor &outline, const QColor &paw, const QColor &light) {
+        QPointF d = foot - hip;
+        double len = std::hypot(d.x(), d.y());
+        const double maxLen = 2 * seg * 0.999;
+        if (len > maxLen) {  // trop loin : la patte est tendue
+            foot = hip + d * (maxLen / len);
+            d = foot - hip;
+            len = maxLen;
+        }
+        if (len < 1e-3) return;
+        QPointF n(-d.y() / len, d.x() / len);
+        if (n.x() * kneeDir < 0) n = -n;  // le genou pointe vers l'avant
+        QPointF knee = (hip + foot) / 2 + n * std::sqrt(std::max(0.0, seg * seg - len * len / 4));
+
+        QPainterPath leg;
+        leg.moveTo(hip);
+        leg.lineTo(knee);
+        leg.lineTo(foot);
+        p.setBrush(Qt::NoBrush);
+        p.setPen(QPen(outline, 8.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        p.drawPath(leg);
+        p.setPen(QPen(fill, 5.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        p.drawPath(leg);
+
+        // coussinet légèrement tourné vers l'avant
+        QRectF pawRect(foot.x() - 5.5 + kneeDir * 1.5, foot.y() - 3.5, 11, 6);
+        p.setPen(QPen(outline, 1.2));
+        p.setBrush(paw);
+        p.drawEllipse(pawRect);
+        QColor hl = light;
+        hl.setAlpha(110);
+        p.setPen(Qt::NoPen);
+        p.setBrush(hl);
+        p.drawEllipse(QRectF(pawRect.left() + 2.5, pawRect.top() + 1, 4.5, 2));
+    }
+
     void drawStar(QPainter &p, double sx, double sy, double r, double rot, const QColor &dark, const QColor &light) {
         QPainterPath path;
         for (int i = 0; i < 8; ++i) {
@@ -1355,7 +1400,7 @@ private:
     void layoutBubble() {
         const QSize ws = winSize();
         const bool wall = surface == Surface::Left || surface == Surface::Right;
-        const double bodyDepth = 12 + 96 * SCALE;  // distance pieds -> bout de l'antenne + marge
+        const double bodyDepth = 12 + 100 * SCALE;  // distance pieds -> bout de l'antenne + marge
         const double maxText = wall ? ws.width() - bodyDepth - 12 - 20 : W - 30;
 
         const int flags = Qt::AlignCenter | Qt::TextWordWrap;
@@ -1368,7 +1413,7 @@ private:
         switch (surface) {
             case Surface::Floor: {
                 double bx = std::clamp(cx - bw / 2, 2.0, ws.width() - bw - 2);
-                double by = std::max(2.0, (H - FEET - (10 + 52 + 30) * SCALE) - bh);
+                double by = std::max(2.0, (H - FEET - (14 + 52 + 30) * SCALE) - bh);
                 rect = QRectF(bx, by, bw, bh);
                 tail << QPointF(cx - 7, rect.bottom() - 1) << QPointF(cx + 2, rect.bottom() + 9)
                      << QPointF(cx + 7, rect.bottom() - 1);

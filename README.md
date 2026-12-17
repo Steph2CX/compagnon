@@ -17,6 +17,11 @@ réveil, regarde autour de lui et envoie des cœurs quand tu lui fais un câlin.
 
 ![Les animations et les couleurs](docs/animations.png)
 
+Ses pattes sont articulées (cuisse, genou, tibia, coussinet) : les pieds restent posés
+au sol pendant la marche, se lèvent l'un après l'autre et se replient en vol.
+
+![Les pattes en mouvement](docs/pattes.png)
+
 ### Couleurs
 
 Orange, bleu, vert, violet, rose, jaune, menthe, gris… ou **arc-en-ciel**, qui change
