@@ -661,6 +661,16 @@ private:
         return {};
     }
     QPointF anchorLocal() const { return anchorScreen() - QPointF(winPos()); }
+    // Repère de dessin du perso (debout, pieds en (W/2, H - FEET)) -> coordonnées écran.
+    QTransform spriteToScreen() const {
+        QTransform tr;
+        const QPointF a = anchorScreen();
+        tr.translate(a.x(), a.y());
+        tr.rotate(angle());
+        tr.scale(SCALE, SCALE);
+        tr.translate(-W / 2.0, -(H - FEET));
+        return tr;
+    }
     double angle() const {
         if (turning) return turnA0 + turnDelta * turnRotation();
         switch (surface) {
@@ -1165,6 +1175,48 @@ private:
         setState(State::Air, 5);
     }
 
+    // Si la souris est juste devant lui pendant qu'il marche, il la pousse un peu.
+    void pushCursor(double n) {
+        if (follow || turning || state != State::Walk) {
+            pushing = false;
+            return;
+        }
+        const QTransform tr = spriteToScreen();
+        bool ok = false;
+        const QTransform inv = tr.inverted(&ok);
+        if (!ok) return;
+        const QPoint cur = QCursor::pos();
+        const QPointF m = inv.map(QPointF(cur));
+        const double cx = W / 2.0, base = H - FEET;
+        const double front = (m.x() - cx) * facing;  // distance devant son nez (repère du perso)
+        const bool inPath = front > 18 && front < 50 && m.y() > base - 82 && m.y() < base + 4;
+        if (!inPath) {
+            pushing = false;
+            pushFails = 0;
+            return;
+        }
+        // le curseur n'a pas bougé depuis la dernière poussée : il résiste
+        if (pushing && cur == lastPushTarget) pushFails = 0;
+        else if (pushing && cur == lastPushFrom) ++pushFails;
+        if (pushFails > 8) {
+            pushing = false;
+            pushFails = 0;
+            say(choice({"Elle ne veut pas bouger !", "Bon, je fais demi-tour.", "Têtue, cette souris !"}), 2.5);
+            walkTo(u() - facing * uSign() * uniform(80, 200), false);
+            return;
+        }
+        const QPoint target = tr.map(QPointF(cx + facing * 50, m.y())).toPoint();
+        if (target != cur) QCursor::setPos(target);
+        if (!pushing && n > pushTalkUntil) {
+            say(choice({"Pousse-toi, petite souris !", "Hop, hop, place !", "Excusez-moi, je passe !",
+                        "Allez, ouste !", "Attention, poussée de compagnon !", "Je pousse, je pousse !"}), 2);
+            pushTalkUntil = n + 8;
+        }
+        pushing = true;
+        lastPushFrom = cur;
+        lastPushTarget = target;
+    }
+
     // Un pas de physique (1/40 s).
     void physicsStep() {
         vy += GRAVITY;
@@ -1302,6 +1354,7 @@ private:
                     facing = dir * uSign();
                     pos = std::clamp(pos + dir * speed, uMin(), uMax());
                     phase += 0.35 * k;
+                    pushCursor(n);
                 }
             }
         } else if (state == State::Roll) {
@@ -1315,6 +1368,7 @@ private:
             }
         } else {
             phase *= std::pow(0.9, k);
+            pushing = false;
         }
 
         if (n > stateUntil && !follow) {
@@ -1734,6 +1788,11 @@ private:
             p.scale(sc, 1);
             p.translate(-cx, 0);
         }
+        if (pushing) {  // penché en avant, il pousse
+            p.translate(cx, base);
+            p.rotate(facing * 9);
+            p.translate(-cx, -base);
+        }
         if (dancing) {  // se dandine autour des pieds
             p.translate(cx, base);
             p.rotate(std::sin(at * 0.1) * 12);
@@ -1874,6 +1933,15 @@ private:
                 e.quadTo(fx + ex, ey - 6, fx + ex + 4.5, ey + 2);
                 p.drawPath(e);
             }
+        } else if (pushing) {  // yeux plissés par l'effort : > <
+            p.setPen(QPen(INK, 2.3, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+            p.setBrush(Qt::NoBrush);
+            for (double ex : eyes) {
+                double d = ex < 0 ? 1 : -1;  // pointes vers le milieu
+                QPolygonF chevron;
+                chevron << QPointF(fx + ex - d * 3.5, ey - 4) << QPointF(fx + ex + d * 3, ey) << QPointF(fx + ex - d * 3.5, ey + 4);
+                p.drawPolyline(chevron);
+            }
         } else if (tapping) {  // paupières mi-closes, l'air blasé
             p.setPen(Qt::NoPen);
             for (double ex : eyes) p.drawEllipse(QRectF(fx + ex - 3.5, ey - 1, 7, 5));
@@ -1910,7 +1978,7 @@ private:
             p.setBrush(INK);
             double mh = at < 48 ? 3 + at / 48.0 * 4 : (at < 62 ? 9 : 3);
             p.drawEllipse(QRectF(fx - 4 + facing * 2, my - 2, 8, mh));
-        } else if (tapping) {
+        } else if (tapping || pushing) {
             p.drawLine(QPointF(fx - 4, my + 1), QPointF(fx + 4, my + 1));
         } else if (meditating) {
             QPainterPath mouth;
@@ -2668,6 +2736,11 @@ private:
     double flipStart = 0;
     bool spinOutfit = false, spinDone = false;  // pirouette avec changement de tenue
     bool sneezed = false;
+    // il pousse la souris
+    bool pushing = false;
+    int pushFails = 0;
+    QPoint lastPushFrom, lastPushTarget;
+    double pushTalkUntil = 0;
     double heartsStart = -1000, heartsUntil = -1000;
 
     // doubles

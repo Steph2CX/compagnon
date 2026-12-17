@@ -22,6 +22,10 @@ Il fait aussi des saltos, des pirouettes, rigole, éternue (« ATCHOUM ! »), m�
 lévitant, tape du pied quand il s'ennuie, et suit ta souris des yeux quand elle passe
 près de lui. De temps en temps, il fait une pirouette pour changer de tenue tout seul.
 
+Si tu laisses ta souris sur son passage, il se penche en avant et **la pousse** devant
+lui (« Pousse-toi, petite souris ! »). Si le curseur ne veut pas bouger, il abandonne et
+fait demi-tour.
+
 ![Salto, pirouette, rire, éternuement, méditation…](docs/animations2.png)
 
 Ses pattes sont articulées (cuisse, genou, tibia, coussinet) : les pieds restent posés
