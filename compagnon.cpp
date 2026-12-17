@@ -8,7 +8,8 @@
 //
 // Dépendance : Qt 6 (paquet qt6-base-dev)
 // Compilation : voir CMakeLists.txt, ou
-//   g++ -O2 -std=c++17 -fPIC compagnon.cpp -o compagnon $(pkg-config --cflags --libs Qt6Widgets)
+//   moc compagnon.cpp -o compagnon.moc &&
+//   g++ -O2 -std=c++17 -fPIC -I. compagnon.cpp -o compagnon $(pkg-config --cflags --libs Qt6Widgets Qt6DBus)
 
 #include <QApplication>
 #include <QCursor>
@@ -29,7 +30,12 @@
 #include <QWindow>
 #include <QtGui/qguiapplication_platform.h>
 
+#include <QDBusConnection>
+#include <QDBusMessage>
+#include <QDBusObjectPath>
+
 #include <dlfcn.h>
+#include <functional>
 
 #include <algorithm>
 #include <chrono>
@@ -327,6 +333,110 @@ const InputShape &inputShape() {
     return s;
 }
 
+// Session Wayland ? (le programme passe quand même par XWayland pour placer sa fenêtre)
+bool ON_WAYLAND = false;
+
+// Sous Wayland, une application n'a pas le droit de déplacer le curseur toute seule.
+// Le portail « contrôle à distance » (org.freedesktop.portal.RemoteDesktop) le permet,
+// après accord de l'utilisateur ; KDE retient cet accord grâce à un jeton.
+class PortalPointer : public QObject {
+    Q_OBJECT
+public:
+    static PortalPointer &instance() {
+        static PortalPointer p;
+        return p;
+    }
+    bool ready() const { return started; }
+    bool busy() const { return step != Step::None; }
+
+    // Ouvre la session ; done(ok, nouveau jeton) est appelé à la fin.
+    void start(const QString &restoreToken, std::function<void(bool, QString)> done) {
+        if (started) {
+            done(true, token);
+            return;
+        }
+        if (busy()) return;
+        token = restoreToken;
+        onDone = std::move(done);
+        step = Step::Create;
+        QVariantMap opt{{"handle_token", nextToken()}, {"session_handle_token", "compagnon"}};
+        call("CreateSession", {opt});
+    }
+
+    // Déplacement relatif du curseur, en pixels.
+    void move(double dx, double dy) {
+        if (!started) return;
+        QDBusMessage m = QDBusMessage::createMethodCall(SVC, PATH, IFACE, "NotifyPointerMotion");
+        m << QVariant::fromValue(QDBusObjectPath(session)) << QVariantMap() << dx << dy;
+        QDBusConnection::sessionBus().send(m);
+    }
+
+private slots:
+    void onResponse(uint code, const QVariantMap &results) {
+        if (code != 0) return finish(false);
+        switch (step) {
+            case Step::Create: {
+                session = results.value("session_handle").toString();
+                step = Step::Select;
+                QVariantMap opt{{"handle_token", nextToken()},
+                                {"types", QVariant::fromValue<uint>(2)},          // pointeur
+                                {"persist_mode", QVariant::fromValue<uint>(2)}};  // retenir l'accord
+                if (!token.isEmpty()) opt.insert("restore_token", token);
+                call("SelectDevices", {QVariant::fromValue(QDBusObjectPath(session)), opt});
+                break;
+            }
+            case Step::Select: {
+                step = Step::Start;
+                QVariantMap opt{{"handle_token", nextToken()}};
+                call("Start", {QVariant::fromValue(QDBusObjectPath(session)), QString(), opt});
+                break;
+            }
+            case Step::Start:
+                if (results.contains("restore_token")) token = results.value("restore_token").toString();
+                started = (results.value("devices").toUInt() & 2) != 0;
+                finish(started);
+                break;
+            case Step::None: break;
+        }
+    }
+
+private:
+    enum class Step { None, Create, Select, Start };
+    static constexpr const char *SVC = "org.freedesktop.portal.Desktop";
+    static constexpr const char *PATH = "/org/freedesktop/portal/desktop";
+    static constexpr const char *IFACE = "org.freedesktop.portal.RemoteDesktop";
+
+    QString nextToken() { return QString("compagnon%1").arg(++counter); }
+
+    // Appelle une méthode du portail ; la réponse arrive par le signal Response de la requête.
+    void call(const QString &method, const QList<QVariant> &args) {
+        auto bus = QDBusConnection::sessionBus();
+        QString sender = bus.baseService().mid(1).replace('.', '_');
+        QString req = QString("/org/freedesktop/portal/desktop/request/%1/compagnon%2").arg(sender).arg(counter);
+        bus.connect(SVC, req, "org.freedesktop.portal.Request", "Response", this,
+                    SLOT(onResponse(uint, QVariantMap)));
+        QDBusMessage m = QDBusMessage::createMethodCall(SVC, PATH, IFACE, method);
+        m.setArguments(args);
+        QDBusMessage r = bus.call(m);
+        if (r.type() == QDBusMessage::ErrorMessage) finish(false);
+    }
+
+    void finish(bool ok) {
+        step = Step::None;
+        if (onDone) {
+            auto cb = std::move(onDone);
+            onDone = nullptr;
+            cb(ok, token);
+        }
+    }
+
+    Step step = Step::None;
+    bool started = false;
+    int counter = 0;
+    QString session, token;
+    std::function<void(bool, QString)> onDone;
+};
+
 enum class State { Idle, Walk, Sleep, Air, Thrown, Drag, Dance, Wave, Roll, Stretch, Look,
                    Spin, Laugh, Sneeze, Meditate, Tap };
 
@@ -411,6 +521,11 @@ public:
             // préférences gardées d'une session à l'autre (~/.config/compagnon/compagnon.conf)
             colorIndex = std::clamp(settings.value("couleur", 0).toInt(), 0, RAINBOW);
             climbEnabled = settings.value("contour", true).toBool();
+            realPush = settings.value("pousse_souris", !ON_WAYLAND).toBool();
+            if (ON_WAYLAND && realPush) {
+                // l'accord a déjà été donné : on rouvre la session avec le jeton enregistré
+                QTimer::singleShot(1500, this, [this] { enableRealPush(false); });
+            }
             SCALE = std::clamp(settings.value("taille", 1 / 1.5).toDouble(), 0.3, 1.0);
             hat = std::clamp(settings.value("chapeau", 0).toInt(), 0, N_HATS - 1);
             glasses = std::clamp(settings.value("lunettes", 0).toInt(), 0, N_GLASSES - 1);
@@ -423,6 +538,7 @@ public:
             do colorIndex = randint(0, N_PALETTES - 1);
             while (colorIndex == from->colorIndex && N_PALETTES > 1);
             climbEnabled = from->climbEnabled;
+            realPush = from->realPush;
             // chaque double a ses propres accessoires, au hasard
             hat = random01() < 0.6 ? randint(1, N_HATS - 1) : 0;
             glasses = random01() < 0.3 ? randint(1, N_GLASSES - 1) : 0;
@@ -1175,6 +1291,29 @@ private:
         setState(State::Air, 5);
     }
 
+    // Réglage commun à tous les doubles : c'est celui du compagnon principal qui compte.
+    static bool mainRealPush() {
+        for (Compagnon *c : all)
+            if (c->isMain) return c->realPush;
+        return !all.empty() && all.front()->realPush;
+    }
+    void setRealPush(bool on) {
+        for (Compagnon *c : all) c->realPush = on;
+        settings.setValue("pousse_souris", on);
+    }
+
+    // Demande (ou rouvre avec le jeton enregistré) l'accès au curseur via le portail.
+    void enableRealPush(bool talk) {
+        QPointer<Compagnon> self = this;
+        PortalPointer::instance().start(settings.value("portail_jeton").toString(), [self, talk](bool ok, QString tok) {
+            if (!self) return;
+            self->setRealPush(ok);
+            if (!tok.isEmpty()) self->settings.setValue("portail_jeton", tok);
+            if (talk)
+                self->say(ok ? "C'est bon, je peux pousser ta souris !" : "Pas le droit... tant pis, je ferai semblant.", 3);
+        });
+    }
+
     // Si la souris est juste devant lui pendant qu'il marche, il la pousse un peu.
     void pushCursor(double n) {
         if (follow || turning || state != State::Walk) {
@@ -1206,7 +1345,13 @@ private:
             return;
         }
         const QPoint target = tr.map(QPointF(cx + facing * 50, m.y())).toPoint();
-        if (target != cur) QCursor::setPos(target);
+        if (target != cur && mainRealPush()) {
+            if (!ON_WAYLAND)
+                QCursor::setPos(target);  // X11, Windows, macOS : déplacement direct
+            else if (PortalPointer::instance().ready())
+                PortalPointer::instance().move(target.x() - cur.x(), target.y() - cur.y());
+            // sinon il fait semblant : le curseur ne bouge pas, il finira par abandonner
+        }
         if (!pushing && n > pushTalkUntil) {
             say(choice({"Pousse-toi, petite souris !", "Hop, hop, place !", "Excusez-moi, je passe !",
                         "Allez, ouste !", "Attention, poussée de compagnon !", "Je pousse, je pousse !"}), 2);
@@ -1481,6 +1626,9 @@ private:
         QAction *aWalls = m.addAction("Se balade sur le contour de l'écran");
         aWalls->setCheckable(true);
         aWalls->setChecked(climbEnabled);
+        QAction *aPush = m.addAction("Pousse vraiment ma souris");
+        aPush->setCheckable(true);
+        aPush->setChecked(mainRealPush() && (!ON_WAYLAND || PortalPointer::instance().ready()));
         m.addSeparator();
         QAction *aQuit = m.addAction(all.size() > 1 ? "Au revoir (celui-ci)" : "Au revoir");
         QAction *aQuitAll = nullptr;
@@ -1559,6 +1707,19 @@ private:
         } else if (a == aFollow) {
             follow = !follow;
             say(follow ? "Je te suis !" : "OK, je me balade.", 2);
+        } else if (a == aPush) {
+            if (aPush->isChecked()) {
+                if (ON_WAYLAND) {
+                    say("Je demande la permission...", 3);
+                    enableRealPush(true);
+                } else {
+                    setRealPush(true);
+                    say("Attention, je pousse pour de vrai !", 2.5);
+                }
+            } else {
+                setRealPush(false);
+                say("D'accord, je ferai juste semblant.", 2.5);
+            }
         } else if (a == aWalls) {
             climbEnabled = !climbEnabled;
             if (isMain) settings.setValue("contour", climbEnabled);
@@ -2741,6 +2902,7 @@ private:
     int pushFails = 0;
     QPoint lastPushFrom, lastPushTarget;
     double pushTalkUntil = 0;
+    bool realPush = true;  // pousse vraiment le curseur (sinon il fait semblant)
     double heartsStart = -1000, heartsUntil = -1000;
 
     // doubles
@@ -2757,7 +2919,8 @@ private:
 
 int main(int argc, char *argv[]) {
     // Sous Wayland, une fenêtre ne peut pas choisir sa position : on passe par XWayland.
-    if (std::getenv("WAYLAND_DISPLAY") && !std::getenv("QT_QPA_PLATFORM")) setenv("QT_QPA_PLATFORM", "xcb", 1);
+    ON_WAYLAND = std::getenv("WAYLAND_DISPLAY") != nullptr;
+    if (ON_WAYLAND && !std::getenv("QT_QPA_PLATFORM")) setenv("QT_QPA_PLATFORM", "xcb", 1);
 
     QApplication app(argc, argv);
     app.setQuitOnLastWindowClosed(false);
@@ -2765,3 +2928,5 @@ int main(int argc, char *argv[]) {
     c->show();
     return app.exec();
 }
+
+#include "compagnon.moc"  // généré par moc (CMake AUTOMOC) pour PortalPointer

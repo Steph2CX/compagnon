@@ -26,6 +26,11 @@ Si tu laisses ta souris sur son passage, il se penche en avant et **la pousse** 
 lui (« Pousse-toi, petite souris ! »). Si le curseur ne veut pas bouger, il abandonne et
 fait demi-tour.
 
+Sous **Wayland**, les programmes n'ont pas le droit de déplacer le curseur : par défaut
+il fait seulement semblant. Coche **« Pousse vraiment ma souris »** dans le clic droit :
+le bureau demande ton accord une fois (portail « contrôle à distance »), puis il s'en
+souvient. Sur X11, Windows ou macOS, l'option est cochée d'office et peut être décochée.
+
 ![Salto, pirouette, rire, éternuement, méditation…](docs/animations2.png)
 
 Ses pattes sont articulées (cuisse, genou, tibia, coussinet) : les pieds restent posés

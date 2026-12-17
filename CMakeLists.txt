@@ -7,11 +7,12 @@ if(NOT CMAKE_BUILD_TYPE)
   set(CMAKE_BUILD_TYPE Release)
 endif()
 
-find_package(Qt6 REQUIRED COMPONENTS Widgets)
+set(CMAKE_AUTOMOC ON)  # moc pour la classe du portail (Q_OBJECT)
+find_package(Qt6 REQUIRED COMPONENTS Widgets DBus)
 include(GNUInstallDirs)
 
 add_executable(compagnon compagnon.cpp)
-target_link_libraries(compagnon PRIVATE Qt6::Widgets)
+target_link_libraries(compagnon PRIVATE Qt6::Widgets Qt6::DBus)
 
 # Binaire plus petit : on retire les symboles de debug en Release.
 target_link_options(compagnon PRIVATE $<$<CONFIG:Release>:-s>)
