@@ -26,6 +26,10 @@
 #include <QTimer>
 #include <QTransform>
 #include <QWidget>
+#include <QWindow>
+#include <QtGui/qguiapplication_platform.h>
+
+#include <dlfcn.h>
 
 #include <algorithm>
 #include <chrono>
@@ -40,9 +44,12 @@
 namespace {
 
 // Taille de la fenêtre selon l'endroit où il se trouve (perso + place pour la bulle).
-constexpr int W = 220, H = 200;    // au sol
-constexpr int HC = 215;            // au plafond (largeur W)
-constexpr int WW = 310, HW = 160;  // sur un mur
+// Repère de dessin du perso (et « boîte » virtuelle utilisée par la physique au sol).
+constexpr int W = 220, H = 200;
+// La vraie fenêtre est un carré de taille fixe qui suit le perso : elle ne change
+// jamais de taille (un redimensionnement fait clignoter l'image sous Wayland/XWayland),
+// et les clics passent à travers ses parties transparentes.
+constexpr int D = 320;
 constexpr double FEET = 12;        // marge entre les pieds et le bord de l'écran
 constexpr double CENTER_UP = 40;   // centre du corps, au-dessus des pieds
 // Taille du perso (1 = normale). La fenêtre garde sa taille pour la bulle,
@@ -197,6 +204,37 @@ const QStringList PHRASES = {
     "J'ai cru voir passer un curseur !",
     "La vie de boule orange, c'est pas de tout repos.",
     "Si tu t'ennuies, je peux faire des sauts !",
+    // encore plus
+    "Tu savais que je n'ai jamais besoin de dormir ? Enfin, presque.",
+    "Je me demande ce qu'il y a derrière les fenêtres...",
+    "Ton fond d'écran est joli, aujourd'hui.",
+    "On dirait qu'il va pleuvoir des pixels.",
+    "Si je compte bien, ça fait trois cafés.",
+    "J'ai trouvé un pixel mort ! Ah non, c'est une miette.",
+    "Est-ce que les curseurs rêvent de souris électriques ?",
+    "Dis, tu m'emmènes en vacances ?",
+    "Je suis ton assistant personnel. Enfin, presque.",
+    "Je pourrais marcher comme ça pendant des heures.",
+    "Un jour, j'irai voir l'autre écran.",
+    "Tu as un joli clavier, tu sais.",
+    "Le saviez-vous ? Je suis 100 % orange. Ou pas.",
+    "Je fais des pompes. Enfin, j'essaie.",
+    "Chut... j'écoute le ventilateur.",
+    "Un bug, deux bugs, trois bugs...",
+    "Tu as sauvegardé ton travail récemment ?",
+    "Je crois que la corbeille est pleine.",
+    "Bonne idée, ce que tu fais là !",
+    "Hé, regarde-moi ! Non, rien.",
+    "Je suis né pour marcher sur des bureaux.",
+    "Il faut que je fasse du sport, moi.",
+    "J'ai une idée géniale ! Ah, elle est partie.",
+    "Le code, c'est comme la cuisine : on goûte souvent.",
+    "Si tu as besoin de moi, je suis juste en bas.",
+    "J'adore quand tu tapes vite, ça fait de la musique.",
+    "Petit rappel : tu es génial.",
+    "Et si on faisait une pause gaufre ?",
+    "Mes pattes me portent bien, aujourd'hui.",
+    "Je ne suis pas paresseux, je suis en mode économie d'énergie.",
 };
 const QStringList PHRASES_LANCE = {
     "Wiiiiii !", "Aaaah !", "Encore ! Encore !", "J'ai le tournis...",
@@ -244,7 +282,53 @@ double now() {
     return duration<double>(steady_clock::now().time_since_epoch()).count();
 }
 
-enum class State { Idle, Walk, Sleep, Air, Thrown, Drag, Dance, Wave, Roll, Stretch, Look };
+// Zone cliquable de la fenêtre (forme d'entrée X11), chargée à l'exécution pour ne pas
+// dépendre des paquets de développement de xcb-shape. Sans elle, tout marche quand même.
+struct XcbRect {
+    int16_t x, y;
+    uint16_t width, height;
+};
+struct XcbCookie {
+    unsigned int sequence;
+};
+using ShapeRectsFn = XcbCookie (*)(void *, uint8_t, uint8_t, uint8_t, uint32_t, int16_t, int16_t, uint32_t,
+                                   const XcbRect *);
+using XcbFlushFn = int (*)(void *);
+struct InputShape {
+    ShapeRectsFn rects = nullptr;
+    XcbFlushFn flush = nullptr;
+    void *conn = nullptr;
+    InputShape() {
+        auto *x11 = qApp->nativeInterface<QNativeInterface::QX11Application>();
+        if (!x11) return;
+        void *shape = dlopen("libxcb-shape.so.0", RTLD_LAZY);
+        void *xcb = dlopen("libxcb.so.1", RTLD_LAZY);
+        if (!shape || !xcb) return;
+        rects = reinterpret_cast<ShapeRectsFn>(dlsym(shape, "xcb_shape_rectangles"));
+        flush = reinterpret_cast<XcbFlushFn>(dlsym(xcb, "xcb_flush"));
+        conn = x11->connection();
+        if (!rects || !flush || !conn) rects = nullptr;
+    }
+    // Seuls ces rectangles reçoivent les clics ; le reste de la fenêtre laisse passer.
+    // rs en coordonnées Qt ; X11 travaille en pixels réels (mise à l'échelle de l'écran : dpr).
+    void set(WId win, const std::vector<QRect> &rs, double dpr) const {
+        if (!rects) return;
+        std::vector<XcbRect> v;
+        for (const QRect &lr : rs) {
+            const QRect r = QRectF(lr.x() * dpr, lr.y() * dpr, lr.width() * dpr, lr.height() * dpr).toAlignedRect();
+            v.push_back({int16_t(r.x()), int16_t(r.y()), uint16_t(std::max(0, r.width())), uint16_t(std::max(0, r.height()))});
+        }
+        rects(conn, 0 /* SET */, 2 /* INPUT */, 0, uint32_t(win), 0, 0, uint32_t(v.size()), v.data());
+        flush(conn);
+    }
+};
+const InputShape &inputShape() {
+    static InputShape s;
+    return s;
+}
+
+enum class State { Idle, Walk, Sleep, Air, Thrown, Drag, Dance, Wave, Roll, Stretch, Look,
+                   Spin, Laugh, Sneeze, Meditate, Tap };
 
 // ----------------------------------------------------------------- les doubles
 constexpr int MAX_CLONES = 8;  // chaque double coûte ~1 % de CPU
@@ -263,7 +347,7 @@ const QStringList PHRASES_REACTION = {
 };
 
 // Fin d'une conversation : ce qu'ils font ensemble après.
-enum class End { None, Dance, Hug, Wave, Jump };
+enum class End { None, Dance, Hug, Wave, Jump, Laugh, Flip, Meditate };
 struct Dialogue {
     QStringList lines;  // alternées : celui qui vient parler, puis l'autre...
     End end;
@@ -284,6 +368,17 @@ const Dialogue DIALOGUES[] = {
     {{"Tu crois qu'on est combien ?", "Aucune idée, je ne sais compter qu'en binaire.", "Ça fait 10 alors !"}, End::None},
     {{"Pierre, feuille, ciseaux !", "Feuille !", "Ciseaux ! J'ai gagné !", "Revanche !"}, End::Jump},
     {{"Tu as pensé à boire de l'eau ?", "On n'a pas de bouche pour boire...", "Ah. Bon, l'humain alors !"}, End::Wave},
+    {{"J'adore ta couleur {toi} !", "Merci ! Et le {toi} te va très bien aussi.", "On est trop beaux, tous les deux."}, End::Laugh},
+    {{"Blague : pourquoi les plongeurs plongent en arrière ?", "Pourquoi ?", "Parce que sinon ils tombent dans le bateau !", "Hahaha !"}, End::Laugh},
+    {{"Tu fais quoi ce week-end ?", "Je marche sur le bureau.", "Moi aussi ! On se retrouve en bas ?", "Ça marche !"}, End::Wave},
+    {{"Atchoum !", "À tes souhaits !", "Merci !"}, End::None},
+    {{"On fait une pyramide ?", "On est trop ronds pour ça.", "Pas faux."}, End::Jump},
+    {{"Je crois que l'humain nous regarde.", "Fais comme si de rien n'était...", "...", "..."}, End::Laugh},
+    {{"Tu veux voir mon salto ?", "Vas-y !", "Attention...", "Waouh !"}, End::Flip},
+    {{"J'ai fait un rêve bizarre.", "Raconte !", "J'étais un curseur.", "Brrr, quel cauchemar."}, End::None},
+    {{"Tu crois qu'on est des vrais ?", "Je pense, donc je suis.", "Moi je marche, donc je suis !"}, End::Hug},
+    {{"On fait une minute de silence ?", "Pourquoi ?", "Pour tous les bugs disparus.", "..."}, End::None},
+    {{"Ommm...", "Tu médites ?", "Oui, rejoins-moi.", "Ommm..."}, End::Meditate},
 };
 
 // Petit cœur dessiné en chemin (centre (x, y), taille s).
@@ -370,7 +465,7 @@ protected:
         QPoint p = e->globalPosition().toPoint();
         if (e->button() == Qt::LeftButton) {
             pressPos = p;
-            dragOffset = p - pos();
+            dragOffset = QPointF(p) - anchorScreen();  // où on l'a attrapé, par rapport à ses pieds
             lastMouse.clear();
             lastMouse.push_back({now(), p});
         } else if (e->button() == Qt::RightButton) {
@@ -382,11 +477,11 @@ protected:
         if (!dragOffset) return;
         QPoint p = e->globalPosition().toPoint();
         if (state != State::Drag && (p - pressPos).manhattanLength() > 6) {
-            turning = false;
-            if (surface != Surface::Floor) {
+            if (surface != Surface::Floor || turning) {
                 // décroché d'un mur : il reprend sa forme « debout », le corps sous le curseur
+                turning = false;
                 setSurface(Surface::Floor);
-                dragOffset = QPoint(W / 2, int(H - FEET - CENTER_UP * SCALE));
+                dragOffset = QPointF(0, -CENTER_UP * SCALE);
             }
             state = State::Drag;
             targetU.reset();
@@ -394,10 +489,11 @@ protected:
             applyRate();
         }
         if (state == State::Drag) {
-            QPoint np = p - *dragOffset;
-            x = np.x();
-            y = np.y();
+            QPointF a = QPointF(p) - *dragOffset;
+            x = a.x() - W / 2.0;
+            y = a.y() - (H - FEET);
             place();
+            update();
             lastMouse.push_back({now(), p});
             if (lastMouse.size() > 6) lastMouse.erase(lastMouse.begin(), lastMouse.end() - 6);
         }
@@ -443,16 +539,97 @@ protected:
         drawBody(p);
         p.restore();
 
-        if (!bubblePix.isNull()) p.drawPixmap(turning ? winPos() - turnRect.topLeft() : QPoint(0, 0), bubblePix);
+        QRect bubbleRect;
+        if (!bubblePix.isNull()) bubbleRect = drawBubble(p);
+
+        // zone cliquable : le perso et sa bulle seulement
+        const QPointF a = anchorLocal();
+        const QPointF c = a + QTransform().rotate(angle()).map(QPointF(0, -CENTER_UP * SCALE));
+        const double half = std::max(60 + headroom(), 55.0) * SCALE + 8;
+        std::vector<QRect> zone{QRectF(c.x() - half, c.y() - half, 2 * half, 2 * half).toAlignedRect()};
+        if (!bubbleRect.isNull()) zone.push_back(bubbleRect);
+        if (zone != lastInputZone) {
+            inputShape().set(winId(), zone, windowHandle() ? windowHandle()->devicePixelRatio() : 1.0);
+            lastInputZone = zone;
+        }
+    }
+
+    // Bord sur lequel il « tient » (pendant un virage : celui dont il est le plus proche).
+    Surface visualSurface() const {
+        if (!turning) return surface;
+        double a = std::remainder(angle(), 360.0);
+        if (std::abs(a) < 45) return Surface::Floor;
+        if (std::abs(a) > 135) return Surface::Ceiling;
+        return a > 0 ? Surface::Left : Surface::Right;
+    }
+
+    // Place la bulle près du perso (toujours dans la fenêtre) et dessine sa pointe vers lui.
+    QRect drawBubble(QPainter &p) {
+        const double bw = bubblePix.width() / bubblePix.devicePixelRatio() - 4;
+        const double bh = bubblePix.height() / bubblePix.devicePixelRatio() - 4;
+        const QPointF a = anchorLocal();
+        const double gapFloor = (96 + headroom()) * SCALE, gap = (100 + headroom()) * SCALE;
+        const Surface sf = visualSurface();
+        QPointF tl;
+        switch (sf) {
+            case Surface::Floor: tl = {a.x() - bw / 2, a.y() - gapFloor - bh}; break;
+            case Surface::Ceiling: tl = {a.x() - bw / 2, a.y() + gap}; break;
+            case Surface::Left: tl = {a.x() + gap, a.y() - bh / 2}; break;
+            case Surface::Right: tl = {a.x() - gap - bw, a.y() - bh / 2}; break;
+        }
+        tl.setX(std::clamp(tl.x(), 2.0, D - bw - 2));
+        tl.setY(std::clamp(tl.y(), 2.0, D - bh - 2));
+        const QRectF r(tl, QSizeF(bw, bh));
+        p.drawPixmap(QPointF(r.left() - 2, r.top() - 2), bubblePix);
+
+        // pointe : base posée sur le bord de la bulle, du côté du perso
+        QPointF b1, b2, tip;
+        auto along = [](double v, double lo, double hi) { return std::clamp(v, lo + 12, hi - 12); };
+        switch (sf) {
+            case Surface::Floor: {
+                double tx = along(a.x(), r.left(), r.right());
+                b1 = {tx - 7, r.bottom()}; b2 = {tx + 7, r.bottom()}; tip = {tx + 2, r.bottom() + 9};
+                break;
+            }
+            case Surface::Ceiling: {
+                double tx = along(a.x(), r.left(), r.right());
+                b1 = {tx - 7, r.top()}; b2 = {tx + 7, r.top()}; tip = {tx + 2, r.top() - 9};
+                break;
+            }
+            case Surface::Left: {
+                double ty = along(a.y(), r.top(), r.bottom());
+                b1 = {r.left(), ty - 7}; b2 = {r.left(), ty + 7}; tip = {r.left() - 9, ty + 2};
+                break;
+            }
+            case Surface::Right: {
+                double ty = along(a.y(), r.top(), r.bottom());
+                b1 = {r.right(), ty - 7}; b2 = {r.right(), ty + 7}; tip = {r.right() + 9, ty + 2};
+                break;
+            }
+        }
+        // le remplissage déborde un peu dans la bulle pour effacer le trait sous la pointe
+        const QPointF in = (b1 + b2) / 2 - tip;
+        const QPointF inward = in / std::hypot(in.x(), in.y()) * 2.5;
+        QPolygonF fill;
+        fill << b1 + inward << tip << b2 + inward;
+        p.setPen(Qt::NoPen);
+        p.setBrush(QColor(255, 253, 248));
+        p.drawPolygon(fill);
+        p.setPen(QPen(INK, 2, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        p.drawLine(b1, tip);
+        p.drawLine(tip, b2);
+        return r.adjusted(-10, -10, 10, 10).toAlignedRect();
     }
 
 private:
     // ------------------------------------------------------------------ outils
+    // Distance minimale entre les pieds et un bord perpendiculaire (le corps ne rentre pas dedans).
+    double edgeM() const { return FEET + 38 * SCALE; }
     double ground() const { return geo.y() + geo.height() - H; }
-    double left() const { return geo.x(); }
-    double right() const { return geo.x() + geo.width() - W; }
-    double wallTop() const { return geo.y() + HW / 2.0; }
-    double wallBottom() const { return geo.y() + geo.height() - HW / 2.0; }
+    double left() const { return geo.x() + edgeM() - W / 2.0; }
+    double right() const { return geo.x() + geo.width() - edgeM() - W / 2.0; }
+    double wallTop() const { return geo.y() + edgeM(); }
+    double wallBottom() const { return geo.y() + geo.height() - edgeM(); }
     bool onGround() const { return surface != Surface::Floor || y >= ground() - 0.5; }
 
     // Position le long du bord : x (fenêtre) au sol et au plafond, y des pieds sur un mur.
@@ -462,23 +639,28 @@ private:
     // Sens du « regard » du perso quand il avance dans le sens des u croissants.
     int uSign() const { return (surface == Surface::Floor || surface == Surface::Left) ? 1 : -1; }
 
-    QSize winSize() const {
+    // Position des pieds à l'écran.
+    QPointF anchorScreen() const {
+        if (turning) return turnPoint();
         switch (surface) {
-            case Surface::Floor: return {W, H};
-            case Surface::Ceiling: return {W, HC};
-            default: return {WW, HW};
-        }
-    }
-    QPointF anchorLocal() const {  // où sont les pieds dans la fenêtre
-        if (turning) return turnPoint() - QPointF(turnRect.topLeft());
-        switch (surface) {
-            case Surface::Floor: return {W / 2.0, H - FEET};
-            case Surface::Ceiling: return {W / 2.0, FEET};
-            case Surface::Left: return {FEET, HW / 2.0};
-            case Surface::Right: return {WW - FEET, HW / 2.0};
+            case Surface::Floor: return {x + W / 2.0, y + H - FEET};
+            case Surface::Ceiling: return {x + W / 2.0, geo.y() + FEET};
+            case Surface::Left: return {geo.x() + FEET, wy};
+            case Surface::Right: return {geo.x() + geo.width() - FEET, wy};
         }
         return {};
     }
+    // Où on aimerait voir les pieds dans la fenêtre (de la place pour la bulle de l'autre côté).
+    QPointF prefLocal() const {
+        switch (surface) {
+            case Surface::Floor: return {D / 2.0, D - FEET};
+            case Surface::Ceiling: return {D / 2.0, FEET};
+            case Surface::Left: return {FEET, D / 2.0};
+            case Surface::Right: return {D - FEET, D / 2.0};
+        }
+        return {};
+    }
+    QPointF anchorLocal() const { return anchorScreen() - QPointF(winPos()); }
     double angle() const {
         if (turning) return turnA0 + turnDelta * turnRotation();
         switch (surface) {
@@ -489,25 +671,24 @@ private:
         }
         return 0;
     }
+    // La fenêtre suit les pieds mais reste dans l'écran : près d'un bord ou d'un coin,
+    // elle s'arrête et c'est le perso qui se déplace dedans (aucun saut, aucun redimensionnement).
     QPoint winPos() const {
-        switch (surface) {
-            case Surface::Floor: return {int(x), int(y)};
-            case Surface::Ceiling: return {int(x), geo.y()};
-            case Surface::Left: return {geo.x(), int(wy - HW / 2.0)};
-            case Surface::Right: return {geo.x() + geo.width() - WW, int(wy - HW / 2.0)};
-        }
-        return {};
+        QPointF p = anchorScreen() - prefLocal();
+        double px = std::clamp(p.x(), double(geo.x()), double(geo.x() + geo.width() - D));
+        double py = std::clamp(p.y(), double(geo.y()), double(geo.y() + geo.height() - D));
+        return {int(std::lround(px)), int(std::lround(py))};
     }
     QPointF bodyCenterScreen() const {
         return anchorScreen() + QTransform().rotate(angle()).map(QPointF(0, -CENTER_UP * SCALE));
     }
 
     void place() {
-        QRect r = turning ? turnRect : QRect(winPos(), winSize());
-        if (r == geometry()) return;  // un déplacement de fenêtre coûte cher au compositeur
-        const bool resized = r.size() != size();
-        setGeometry(r);
-        if (resized) repaint();  // redessine tout de suite : pas d'image décalée d'une frame
+        const QPoint p = winPos();
+        if (size() != QSize(D, D))
+            setGeometry(QRect(p, QSize(D, D)));
+        else if (p != pos())
+            move(p);  // un déplacement de fenêtre coûte cher au compositeur : seulement s'il bouge
     }
 
     // ----- virage dans un coin. Le trajet des pieds : ligne droite jusqu'au coin,
@@ -532,11 +713,10 @@ private:
         if (turnS < turnL1 + turnL2) return (turnSpA + turnSpB) / 2;
         return turnSpB;
     }
-    QPointF anchorScreen() const { return turning ? turnPoint() : QPointF(winPos()) + anchorLocal(); }
 
     void setSurface(Surface s) {
         surface = s;
-        if (!bubble.isEmpty()) layoutBubble();
+        if (!bubble.isEmpty()) renderBubble();
         place();
         update();
     }
@@ -554,7 +734,7 @@ private:
     void say(const QString &text, double duration = 3.5) {
         bubble = text;
         bubbleUntil = now() + duration;
-        layoutBubble();  // dessinée une seule fois, puis simplement recopiée
+        renderBubble();  // dessinée une seule fois, puis simplement recopiée
         update();
     }
 
@@ -619,6 +799,68 @@ private:
         if (talk) say("Aaaaah... (bâillement)", 2);
     }
 
+    // Salto arrière : un grand saut avec un tour complet.
+    void flip(bool talk = true) {
+        if (surface != Surface::Floor || !onGround()) return;
+        vy = -15;
+        vx = facing * 1.2;
+        squash = 0.35;
+        flipping = true;
+        flipStart = t;
+        setState(State::Air, 5);
+        if (talk && random01() < 0.6) say(random01() < 0.5 ? "Salto !" : "Regarde bien !", 1.5);
+    }
+
+    // Pirouette ; avec outfit, il en profite pour changer de tenue.
+    void spin(bool outfit = false) {
+        setState(State::Spin, 1.6);
+        spinOutfit = outfit;
+        spinDone = false;
+        if (!outfit && random01() < 0.6) say("Pirouette !", 1.5);
+    }
+
+    void laugh(bool talk = true) {
+        setState(State::Laugh, 2.2);
+        if (talk) say(choice({"Hihihi !", "Ha ha ha !", "Trop drôle !", "Mouahaha !", "Je suis mort de rire !"}), 2);
+    }
+
+    void sneeze() {
+        setState(State::Sneeze, 2.6);
+        sneezed = false;
+        say("Ah... ah...", 1.2);
+    }
+
+    void meditate(bool talk = true) {
+        if (surface != Surface::Floor || !onGround()) return;
+        setState(State::Meditate, uniform(5, 8));
+        if (talk) say(choice({"Ommmm...", "Je cherche la paix intérieure.", "Zen... tout est zen."}), 2.5);
+    }
+
+    void tapFoot() {
+        setState(State::Tap, 3.5);
+        say(choice({"Bon... on fait quoi ?", "Je m'ennuie un peu...", "Tic, tac, tic, tac...", "Il se passe quelque chose ?"}), 2.5);
+    }
+
+    // Change un accessoire au hasard (en mettre, en changer ou en enlever).
+    void randomOutfitChange() {
+        const int slot = randint(0, 3);
+        const int n = slot == 0 ? N_HATS : slot == 1 ? N_GLASSES : slot == 2 ? N_NECKS : N_ITEMS;
+        const int cur = slot == 0 ? hat : slot == 1 ? glasses : slot == 2 ? neck : item;
+        int v;
+        if (cur != 0 && random01() < 0.25) {
+            v = 0;  // il l'enlève
+        } else {
+            do v = randint(1, n - 1);
+            while (v == cur && n > 2);
+        }
+        setAccessory(slot, v, false);
+        if (v == 0)
+            say(choice({"Je l'enlève, ça grattait un peu.", "Bof, ça ne m'allait pas.", "Retour au naturel !"}), 2.5);
+        else
+            say(random01() < 0.5 ? choice({"Nouvelle tenue !", "Alors, j'ai du style ?", "Ta-da !", "Je me suis fait beau."})
+                                 : accessoryPhrase(), 2.5);
+    }
+
     void lookAround() {
         setState(State::Look, 3);
         if (random01() < 0.4) say(random01() < 0.5 ? "Hmm ? C'était quoi ce bruit ?" : "Il y a quelqu'un ?", 2);
@@ -659,7 +901,7 @@ private:
         v = value;
         if (isMain) settings.setValue(keys[slot], value);
         squash = 0.35;
-        if (!bubble.isEmpty()) layoutBubble();
+        if (!bubble.isEmpty()) renderBubble();
         if (talk) {
             if (value == 0)
                 say("Je l'enlève, ça grattait un peu.", 2);
@@ -679,7 +921,7 @@ private:
         SCALE = s;
         settings.setValue("taille", s);
         for (Compagnon *c : all) {
-            if (!c->bubble.isEmpty()) c->layoutBubble();
+            if (!c->bubble.isEmpty()) c->renderBubble();
             c->squash = 0.4;
             c->update();
         }
@@ -708,7 +950,9 @@ private:
             !onGround() || vy < 0)
             fps = FPS;
         else if (turning || state == State::Walk || state == State::Dance || state == State::Wave ||
-                 state == State::Stretch || state == State::Look || t < heartsUntil)
+                 state == State::Stretch || state == State::Look || state == State::Spin ||
+                 state == State::Laugh || state == State::Sneeze || state == State::Meditate ||
+                 state == State::Tap || t < heartsUntil)
             fps = FPS_WALK;
         else if (state == State::Sleep)
             fps = FPS_SLEEP;
@@ -734,7 +978,7 @@ private:
         if (surface == Surface::Floor) {
             // rencontre avec un double, ou (rarement) il se dédouble tout seul
             if (all.size() > 1 && random01() < 0.25 && seekFriend()) return;
-            if (all.size() < 4 && random01() < 0.012) {
+            if (all.size() < 5 && random01() < 0.05) {
                 duplicate();
                 setState(State::Idle, 2);
                 return;
@@ -754,30 +998,44 @@ private:
                     return;
                 }
             }
-            if (r < 0.28) {
+            if (r < 0.22) {
                 walkTo(uniform(left(), right()), false);
-            } else if (r < 0.38) {
+            } else if (r < 0.30) {
                 if (climbEnabled)
                     walkToCorner();
                 else
                     walkTo(uniform(left(), right()), false);
-            } else if (r < 0.50) {
+            } else if (r < 0.38) {
                 setState(State::Idle, uniform(2, 5));
-            } else if (r < 0.58) {
+            } else if (r < 0.44) {
                 setState(State::Sleep, uniform(6, 14));
                 say("Petite sieste...", 2);
-            } else if (r < 0.68) {
+            } else if (r < 0.50) {
                 jump();
-            } else if (r < 0.75) {
+            } else if (r < 0.55) {
                 dance();
-            } else if (r < 0.80) {
+            } else if (r < 0.58) {
                 wave();
-            } else if (r < 0.85) {
+            } else if (r < 0.61) {
                 roll();
-            } else if (r < 0.89) {
+            } else if (r < 0.64) {
                 stretch();
-            } else if (r < 0.93) {
+            } else if (r < 0.67) {
                 lookAround();
+            } else if (r < 0.70) {
+                flip();
+            } else if (r < 0.73) {
+                spin();
+            } else if (r < 0.76) {
+                laugh();
+            } else if (r < 0.79) {
+                sneeze();
+            } else if (r < 0.82) {
+                meditate();
+            } else if (r < 0.85) {
+                tapFoot();
+            } else if (r < 0.94) {
+                spin(true);  // change de tenue tout seul
             } else {
                 setState(State::Idle, 3);
                 say(random01() < 0.35 ? accessoryPhrase() : choice(PHRASES));
@@ -795,10 +1053,16 @@ private:
             } else if (r < 0.79) {
                 setState(State::Sleep, uniform(5, 10));
                 say(surface == Surface::Ceiling ? "Je dors comme une chauve-souris..." : "Petite sieste verticale...", 2);
-            } else if (r < 0.85) {
+            } else if (r < 0.83) {
                 wave();
-            } else if (r < 0.91) {
+            } else if (r < 0.86) {
                 lookAround();
+            } else if (r < 0.89) {
+                laugh();
+            } else if (r < 0.91) {
+                sneeze();
+            } else if (r < 0.94) {
+                spin(true);
             } else {
                 setState(State::Idle, 3);
                 say(random01() < 0.6 ? choice(ici) : choice(PHRASES));
@@ -809,7 +1073,6 @@ private:
     // Arrivé au bout d'un bord : il tourne le coin et continue sur le suivant.
     void turnCorner() {
         const QPointF fromA = anchorScreen();
-        const QRect fromR(winPos(), winSize());
         const double fromAngle = angle();
         const double fromSpeed = surface == Surface::Floor ? WALK_SPEED : CLIMB_SPEED;
         const bool atMin = u() <= uMin() + 0.5;
@@ -865,7 +1128,6 @@ private:
         turnSpB = next == Surface::Floor ? WALK_SPEED : CLIMB_SPEED;
         turnA0 = fromAngle;
         turnDelta = std::remainder(angle() - fromAngle, 360.0);
-        turnRect = fromR.united(QRect(winPos(), winSize()));
         turning = true;
         setSurface(next);
 
@@ -930,6 +1192,10 @@ private:
                 vy = 0;
                 vx = 0;
                 if (state == State::Thrown) reactToLanding();
+                if (flipping && (state == State::Air || state == State::Thrown)) {
+                    flipping = false;
+                    if (random01() < 0.5) say(choice({"Ta-da !", "Atterrissage parfait !", "10 sur 10 !"}), 2);
+                }
                 if (state == State::Air || state == State::Thrown) setState(State::Idle, uniform(1, 3));
             }
         }
@@ -959,6 +1225,16 @@ private:
         if (state == State::Drag) {
             update();
             return;
+        }
+
+        if (state == State::Sneeze && !sneezed && t - animStart >= 48) {
+            sneezed = true;
+            squash = 0.6;
+            say(choice({"ATCHOUM !", "ATCHAAA !", "Atchoum ! Pardon."}), 1.8);
+        }
+        if (state == State::Spin && spinOutfit && !spinDone && t - animStart >= 32) {
+            spinDone = true;  // au milieu de la pirouette : hop, nouvelle tenue
+            randomOutfitChange();
         }
 
         if (turning) {
@@ -1068,6 +1344,17 @@ private:
         QAction *aRoll = anim->addAction("Fais une roulade");
         QAction *aStretch = anim->addAction("Étire-toi");
         QAction *aLook = anim->addAction("Regarde autour de toi");
+        anim->addSeparator();
+        QAction *aFlip = anim->addAction("Salto !");
+        QAction *aSpin = anim->addAction("Pirouette");
+        QAction *aLaugh = anim->addAction("Rigole");
+        QAction *aSneeze = anim->addAction("Éternue");
+        QAction *aMeditate = anim->addAction("Médite");
+        QAction *aTap = anim->addAction("Tape du pied");
+        QAction *aOutfit = anim->addAction("Change de tenue");
+        aFlip->setEnabled(floor);
+        aMeditate->setEnabled(floor);
+        anim->addSeparator();
         QAction *aSpell = anim->addAction("Lance un sort (baguette)");
         aSpell->setEnabled(item == ITEM_BAGUETTE);
         aJump->setEnabled(floor);
@@ -1184,6 +1471,22 @@ private:
             stretch();
         } else if (a == aLook) {
             lookAround();
+        } else if (a == aFlip) {
+            follow = false;
+            flip();
+        } else if (a == aSpin) {
+            spin();
+        } else if (a == aLaugh) {
+            laugh();
+        } else if (a == aSneeze) {
+            sneeze();
+        } else if (a == aMeditate) {
+            follow = false;
+            meditate();
+        } else if (a == aTap) {
+            tapFoot();
+        } else if (a == aOutfit) {
+            spin(true);
         } else if (a == aSpell) {
             castSpell();
         } else if (a == aClimb) {
@@ -1322,6 +1625,9 @@ private:
                 case End::Hug: c->hug(); c->setState(State::Idle, 2); break;
                 case End::Wave: c->setState(State::Wave, 2.5); break;
                 case End::Jump: c->jump(); break;
+                case End::Laugh: c->laugh(false); break;
+                case End::Flip: c->flip(false); break;
+                case End::Meditate: c->meditate(false); break;
                 case End::None: c->setState(State::Idle, uniform(1, 3)); break;
             }
         }
@@ -1358,6 +1664,11 @@ private:
         const bool rolling = state == State::Roll;
         const bool stretching = state == State::Stretch;
         const bool looking = state == State::Look;
+        const bool spinning = state == State::Spin;
+        const bool laughing = state == State::Laugh;
+        const bool sneezing = state == State::Sneeze;
+        const bool meditating = state == State::Meditate;
+        const bool tapping = state == State::Tap;
         const bool airborne = !onGround() && !dragged;
         const bool loved = t < heartsUntil;
         const double at = t - animStart;  // temps écoulé dans l'animation (pas de 1/40 s)
@@ -1376,6 +1687,10 @@ private:
             bw -= 4;
         }
         double stretchK = 0;
+        if (sneezing && at < 48) {  // il se gonfle avant d'éternuer
+            bh += at / 48.0 * 7;
+            bw -= at / 48.0 * 3;
+        }
         if (stretching) {  // il s'étire vers le haut puis se tasse
             stretchK = std::sin(std::min(1.0, at / 100.0) * M_PI);
             bh += 14 * stretchK;
@@ -1400,6 +1715,25 @@ private:
         }
 
         p.save();
+        if (meditating) {  // lévitation
+            p.translate(0, -(7 + std::sin(at * 0.08) * 3));
+        } else if (laughing) {  // secoué par le rire
+            p.translate(std::sin(at * 1.3) * 1.5, -std::abs(std::sin(at * 0.7)) * 2.5);
+        } else if (sneezing && at >= 48 && at < 62) {  // le recul de l'éternuement
+            p.translate(-facing * (62 - at) * 0.4, 0);
+        }
+        if (flipping && airborne) {  // salto : un tour complet autour du centre du corps
+            double c = base - legsH - 26;
+            p.translate(cx, c);
+            p.rotate(std::clamp((t - flipStart) / 30.0, 0.0, 1.0) * -360 * facing);
+            p.translate(-cx, -c);
+        } else if (spinning) {  // pirouette : il tourne sur lui-même (vu de face)
+            double sc = std::cos(at * 0.2);
+            sc = (sc < 0 ? -1 : 1) * std::max(0.12, std::abs(sc));
+            p.translate(cx, 0);
+            p.scale(sc, 1);
+            p.translate(-cx, 0);
+        }
         if (dancing) {  // se dandine autour des pieds
             p.translate(cx, base);
             p.rotate(std::sin(at * 0.1) * 12);
@@ -1429,7 +1763,12 @@ private:
                 foot.rx() += sd * 2;
                 foot.ry() -= std::max(0.0, sd) * 5;
             }
-            if (dragged) {  // pattes qui pendouillent
+            if (tapping && i == (facing > 0 ? 3 : 0)) {  // tape du pied, impatient
+                foot.ry() -= std::max(0.0, std::sin(at * 0.55)) * 5;
+            }
+            if (meditating) {  // pattes croisées sous lui
+                foot = hip + QPointF(-legX[i] * 0.35, seg * 0.95);
+            } else if (dragged) {  // pattes qui pendouillent
                 foot = hip + QPointF(std::sin(t * 0.3 + i) * 3, seg * 1.95);
             } else if (rolling) {  // pattes rentrées
                 foot = hip + QPointF(0, seg * 0.9);
@@ -1514,9 +1853,10 @@ private:
         p.drawEllipse(QRectF(fx + 15, ey + 6, 10, 6));
 
         const double eyes[2] = {-11, 11};
-        const bool happy = dancing || waving || loved;
+        const bool happy = dancing || waving || loved || laughing;
+        const bool eyesShut = meditating || (sneezing && at >= 40 && at < 66);
         p.setBrush(INK);
-        if (sleeping || stretching || (blink > 0 && !dragged && !happy)) {
+        if (sleeping || stretching || eyesShut || (blink > 0 && !dragged && !happy)) {
             p.setPen(QPen(INK, 2.5, Qt::SolidLine, Qt::RoundCap));
             for (double ex : eyes) p.drawLine(QPointF(fx + ex - 4, ey), QPointF(fx + ex + 4, ey));
         } else if (dragged || rolling) {
@@ -1534,12 +1874,29 @@ private:
                 e.quadTo(fx + ex, ey - 6, fx + ex + 4.5, ey + 2);
                 p.drawPath(e);
             }
-        } else {
-            double look = looking ? std::sin(at * 0.12) * 3.5 : 0;
+        } else if (tapping) {  // paupières mi-closes, l'air blasé
             p.setPen(Qt::NoPen);
-            for (double ex : eyes) p.drawEllipse(QRectF(fx + ex - 3.5 + look * 0.6, ey - 5, 7, 10));
+            for (double ex : eyes) p.drawEllipse(QRectF(fx + ex - 3.5, ey - 1, 7, 5));
+            p.setPen(QPen(INK, 2, Qt::SolidLine, Qt::RoundCap));
+            for (double ex : eyes) p.drawLine(QPointF(fx + ex - 4.5, ey - 1), QPointF(fx + ex + 4.5, ey - 1));
+        } else {
+            // regard : balayage quand il regarde autour, sinon il suit la souris si elle est proche
+            double lx = 0, ly = 0;
+            if (looking) {
+                lx = std::sin(at * 0.12) * 3.5;
+            } else if (state == State::Idle || state == State::Walk) {
+                QPointF m = p.worldTransform().inverted().map(QPointF(mapFromGlobal(QCursor::pos())));
+                QPointF d = m - QPointF(fx, ey);
+                double dist = std::hypot(d.x(), d.y());
+                if (dist > 1 && dist < 450 / std::max(0.3, SCALE)) {
+                    lx = d.x() / dist * 2.8;
+                    ly = d.y() / dist * 2.2;
+                }
+            }
+            p.setPen(Qt::NoPen);
+            for (double ex : eyes) p.drawEllipse(QRectF(fx + ex - 3.5 + lx * 0.6, ey - 5 + ly * 0.6, 7, 10));
             p.setBrush(Qt::white);
-            for (double ex : eyes) p.drawEllipse(QRectF(fx + ex - 1 + facing + look, ey - 3.5, 3, 3));
+            for (double ex : eyes) p.drawEllipse(QRectF(fx + ex - 1 + (lx ? lx : facing), ey - 3.5 + ly, 3, 3));
         }
 
         // bouche
@@ -1549,6 +1906,17 @@ private:
         if (dragged || airborne || rolling) {
             p.setBrush(INK);
             p.drawEllipse(QRectF(fx - 4, my - 2, 8, 8));
+        } else if (sneezing) {  // « ah... ah... » puis bouche grande ouverte
+            p.setBrush(INK);
+            double mh = at < 48 ? 3 + at / 48.0 * 4 : (at < 62 ? 9 : 3);
+            p.drawEllipse(QRectF(fx - 4 + facing * 2, my - 2, 8, mh));
+        } else if (tapping) {
+            p.drawLine(QPointF(fx - 4, my + 1), QPointF(fx + 4, my + 1));
+        } else if (meditating) {
+            QPainterPath mouth;
+            mouth.moveTo(fx - 3, my + 0.5);
+            mouth.quadTo(fx, my + 3, fx + 3, my + 0.5);
+            p.drawPath(mouth);
         } else if (stretching) {  // bâillement
             p.setBrush(INK);
             double mh = 3 + 7 * stretchK;
@@ -1600,6 +1968,35 @@ private:
                 c.setAlpha(int(255 * (1 - kk)));
                 p.setPen(c);
                 p.drawText(QPointF(cx + 30 + kk * 20, body.top() - kk * 40), "z");
+            }
+        }
+
+        // gouttelettes de l'éternuement
+        if (sneezing && at >= 48 && at < 80) {
+            double kk = (at - 48) / 32.0;
+            p.setPen(Qt::NoPen);
+            for (int i = 0; i < 6; ++i) {
+                QColor c(170, 220, 255, int(220 * (1 - kk)));
+                p.setBrush(c);
+                double dx = facing * (10 + kk * (26 + i * 4));
+                double dy = std::sin(i * 1.7) * kk * 14 - 4;
+                p.drawEllipse(QPointF(cx + facing * 5 + dx, body.top() + bh * 0.45 + 12 + dy), 1.8, 1.8);
+            }
+        }
+
+        // « hi hi », « ha ha » qui s'envolent quand il rigole ; « Ommm » quand il médite
+        if (laughing || meditating) {
+            const char *words[3] = {"ha", "hi", "ha"};
+            for (int i = 0; i < (laughing ? 3 : 1); ++i) {
+                double kk = std::fmod(at * (laughing ? 0.03 : 0.01) + i / 3.0, 1.0);
+                zFont.setPointSizeF(laughing ? 9 + kk * 3 : 10);
+                p.setFont(zFont);
+                QColor c = laughing ? cDark : INK;
+                c.setAlpha(int((laughing ? 255 : 150) * (1 - kk)));
+                p.setPen(c);
+                double side = (i % 2) ? -1 : 1;
+                p.drawText(QPointF(cx + (laughing ? side * (34 + kk * 10) : 26 + kk * 8), body.top() - 4 - kk * 36),
+                           laughing ? words[i] : "Ommm");
             }
         }
 
@@ -2204,67 +2601,28 @@ private:
         p.drawPath(path);
     }
 
-    // Dessine la bulle (toujours à l'endroit) dans une image de la taille de la fenêtre,
-    // une seule fois par phrase ou par changement de bord.
-    void layoutBubble() {
-        const QSize ws = winSize();
+    // Dessine la bulle (le cadre et le texte, toujours à l'endroit) une seule fois par phrase.
+    // Sa position et sa pointe sont calculées à chaque image dans drawBubble().
+    void renderBubble() {
         const bool wall = surface == Surface::Left || surface == Surface::Right;
-        const double bodyDepth = 12 + (100 + headroom()) * SCALE;  // distance pieds -> bout de l'antenne + marge
-        const double maxText = wall ? ws.width() - bodyDepth - 12 - 20 : W - 30;
+        const double gap = (100 + headroom()) * SCALE;
+        const double maxText = wall ? std::max(110.0, D - FEET - gap - 30 - 20) : W - 30;
 
         const int flags = Qt::AlignCenter | Qt::TextWordWrap;
         QRectF br = QFontMetricsF(bubbleFont).boundingRect(QRectF(0, 0, maxText, 300), flags, bubble);
-        const double bw = br.width() + 20, bh = br.height() + 12;
-        const double cx = ws.width() / 2.0, cy = ws.height() / 2.0;
-
-        QRectF rect;
-        QPolygonF tail;
-        switch (surface) {
-            case Surface::Floor: {
-                double bx = std::clamp(cx - bw / 2, 2.0, ws.width() - bw - 2);
-                double by = std::max(2.0, (H - FEET - (14 + 52 + 30 + headroom()) * SCALE) - bh);
-                rect = QRectF(bx, by, bw, bh);
-                tail << QPointF(cx - 7, rect.bottom() - 1) << QPointF(cx + 2, rect.bottom() + 9)
-                     << QPointF(cx + 7, rect.bottom() - 1);
-                break;
-            }
-            case Surface::Ceiling: {
-                double bx = std::clamp(cx - bw / 2, 2.0, ws.width() - bw - 2);
-                double by = std::min(FEET + bodyDepth, ws.height() - bh - 2);
-                rect = QRectF(bx, by, bw, bh);
-                tail << QPointF(cx - 7, rect.top() + 1) << QPointF(cx + 2, rect.top() - 9)
-                     << QPointF(cx + 7, rect.top() + 1);
-                break;
-            }
-            case Surface::Left:
-            case Surface::Right: {
-                double by = std::clamp(cy - bh / 2, 2.0, ws.height() - bh - 2);
-                double bx = surface == Surface::Left ? FEET + bodyDepth : ws.width() - FEET - bodyDepth - bw;
-                rect = QRectF(bx, by, bw, bh);
-                double ex = surface == Surface::Left ? rect.left() : rect.right();
-                double s = surface == Surface::Left ? -1 : 1;
-                tail << QPointF(ex - s, cy - 7) << QPointF(ex + s * 9, cy + 2) << QPointF(ex - s, cy + 7);
-                break;
-            }
-        }
+        const double bw = std::ceil(br.width() + 20), bh = std::ceil(br.height() + 12);
 
         const qreal dpr = devicePixelRatioF();
-        bubblePix = QPixmap(ws * dpr);
+        bubblePix = QPixmap(QSize(int(bw + 4), int(bh + 4)) * dpr);
         bubblePix.setDevicePixelRatio(dpr);
         bubblePix.fill(Qt::transparent);
         QPainter p(&bubblePix);
         p.setRenderHint(QPainter::Antialiasing);
         p.setFont(bubbleFont);
-
-        QPainterPath path;
-        path.addRoundedRect(rect, 10, 10);
-        QPainterPath tailPath;
-        tailPath.addPolygon(tail);
-        tailPath.closeSubpath();
-        path = path.united(tailPath);
+        const QRectF rect(2, 2, bw, bh);
         p.setPen(QPen(INK, 2));
         p.setBrush(QColor(255, 253, 248));
-        p.drawPath(path);
+        p.drawRoundedRect(rect, 10, 10);
         p.setPen(INK);
         p.drawText(rect, flags, bubble);
     }
@@ -2296,6 +2654,7 @@ private:
     int colorIndex = 0;
     int hat = 0, glasses = 0, neck = 0, item = 0;  // accessoires (0 = aucun)
     double spellStart = -1000;
+    std::vector<QRect> lastInputZone;  // dernière zone cliquable envoyée à X11
     // virage en cours
     bool turning = false;
     QPointF turnA, turnB, turnP1, turnP2, turnC;   // départ, arrivée, début/fin de l'arc, centre
@@ -2303,9 +2662,12 @@ private:
     double turnS = 0;                               // distance déjà parcourue
     double turnSpA = 1, turnSpB = 1;                // vitesses avant / après le coin
     double turnA0 = 0, turnDelta = 0;
-    QRect turnRect;  // début du dernier sort (étincelles)
     double animStart = 0;   // valeur de t au début de l'animation en cours
     double rollStartX = 0;
+    bool flipping = false;     // salto en cours
+    double flipStart = 0;
+    bool spinOutfit = false, spinDone = false;  // pirouette avec changement de tenue
+    bool sneezed = false;
     double heartsStart = -1000, heartsUntil = -1000;
 
     // doubles
@@ -2315,7 +2677,7 @@ private:
     QPointer<Compagnon> partner;     // avec qui il discute
     QPointer<Compagnon> meetTarget;  // vers qui il marche pour discuter
 
-    std::optional<QPoint> dragOffset;
+    std::optional<QPointF> dragOffset;
     QPoint pressPos;
     std::vector<std::pair<double, QPoint>> lastMouse;
 };

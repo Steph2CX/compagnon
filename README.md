@@ -18,6 +18,12 @@ réveil, regarde autour de lui et envoie des cœurs quand tu lui fais un câlin.
 
 ![Les animations et les couleurs](docs/animations.png)
 
+Il fait aussi des saltos, des pirouettes, rigole, éternue (« ATCHOUM ! »), médite en
+lévitant, tape du pied quand il s'ennuie, et suit ta souris des yeux quand elle passe
+près de lui. De temps en temps, il fait une pirouette pour changer de tenue tout seul.
+
+![Salto, pirouette, rire, éternuement, méditation…](docs/animations2.png)
+
 Ses pattes sont articulées (cuisse, genou, tibia, coussinet) : les pieds restent posés
 au sol pendant la marche, se lèvent l'un après l'autre et se replient en vol.
 
@@ -66,10 +72,13 @@ s'applique à tous les doubles et est gardé d'une session à l'autre.
 Menu **« Fais un double ! »** (et de temps en temps, il se dédouble tout seul) : un
 nouveau compagnon d'une autre couleur est éjecté à côté de lui. Les doubles se
 cherchent, discutent ensemble, puis dansent, se font un câlin ou sautent de joie. Ils
-réagissent aussi quand tu en lances un. Jusqu'à 8 compagnons en même temps.
+réagissent aussi quand tu en lances un. Il se dédouble tout seul jusqu'à 5 compagnons,
+et tu peux en créer jusqu'à 8 avec le menu.
 
 Elle est écrite en C++ avec Qt 6 et consomme environ 1 % d'un cœur de CPU (par compagnon) :
-elle ralentit sa cadence quand elle ne fait rien.
+elle ralentit sa cadence quand elle ne fait rien. Sa fenêtre ne bloque pas les clics :
+seuls le compagnon et sa bulle sont cliquables, le reste laisse passer la souris vers
+les fenêtres en dessous.
 
 ## Installation
 
