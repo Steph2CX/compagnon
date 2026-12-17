@@ -51,6 +51,12 @@ en selfie.
 
 ![Yo-yo, corde à sauter, guitare, peinture, fleur, selfie](docs/animations5.png)
 
+Et encore : il fait voler un cerf-volant, enchaîne les pompes, pêche un poisson dans une
+flaque, sort un lapin d'un chapeau haut-de-forme, construit un château de cartes (qui
+finit toujours par s'écrouler) et se retrouve parfois sous un petit nuage de pluie.
+
+![Cerf-volant, pompes, pêche, magie, château de cartes, pluie](docs/animations6.png)
+
 C'est aussi un petit savant : il récite des formules (« E = mc² ! Merci Albert. »,
 « e^(iπ) + 1 = 0 »), des chiffres sur la nature et des citations célèbres, surtout
 quand il lit. Ses doubles en discutent entre eux.
