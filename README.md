@@ -30,11 +30,18 @@ doucement de teinte. La couleur choisie est gardée d'une session à l'autre.
 
 ### Accessoires
 
-Clic droit → **Accessoires** : un chapeau (haut-de-forme, casquette, bonnet de Noël,
-couronne, chapeau de fête, béret, casque hi-fi), des lunettes (rondes ou de soleil),
-quelque chose autour du cou (nœud papillon ou écharpe) et un objet dans la patte
-(baguette magique ou canne). Il commente son nouveau look, garde ses accessoires d'une
-session à l'autre, et chaque double reçoit les siens au hasard.
+Clic droit → **Accessoires** :
+
+- **Chapeau** : haut-de-forme, casquette, bonnet de Noël, couronne, chapeau de fête,
+  béret, casque hi-fi, chapeau de sorcier, chapeau de cowboy, casque de chantier.
+- **Lunettes** : rondes, de soleil, monocle, lunettes 3D.
+- **Autour du cou** : nœud papillon, écharpe, écharpe de foot, collier de fleurs,
+  médaille d'or, cravate.
+- **Dans la patte** : baguette magique, canne, tasse de café, ballon de baudruche,
+  parapluie, ballon de foot.
+
+Il commente son nouveau look, garde ses accessoires d'une session à l'autre, et chaque
+double reçoit les siens au hasard.
 
 ![Les accessoires](docs/accessoires.png)
 
@@ -44,6 +51,10 @@ session à l'autre, et chaque double reçoit les siens au hasard.
 - **Canne** : posée au sol, elle suit ses pas quand il marche.
 
 ![Casque, baguette et canne](docs/objets.png)
+
+- **Ballon de foot** : il roule à ses pieds quand il marche, et il jongle quand il danse.
+
+![Écharpe de foot, sorcier, cowboy, chantier et autres](docs/accessoires2.png)
 
 ### Taille
 
