@@ -4,7 +4,8 @@ Une petite boule orange qui se balade sur ton bureau Linux.
 
 ![Compagnon au sol, au plafond et sur les murs](docs/apercu.png)
 
-- Elle marche en bas de l'écran, grimpe aux murs et se promène au plafond.
+- Elle marche en bas de l'écran, grimpe aux murs et se promène au plafond, en pivotant
+  en douceur dans les coins.
 - Elle s'arrête, saute, fait la sieste et te parle de temps en temps.
 - **Clic gauche** : elle te dit quelque chose.
 - **Glisser-déposer** : attrape-la et lance-la, elle rebondit !
@@ -30,11 +31,19 @@ doucement de teinte. La couleur choisie est gardée d'une session à l'autre.
 ### Accessoires
 
 Clic droit → **Accessoires** : un chapeau (haut-de-forme, casquette, bonnet de Noël,
-couronne, chapeau de fête, béret), des lunettes (rondes ou de soleil) et quelque chose
-autour du cou (nœud papillon ou écharpe). Il commente son nouveau look, garde ses
-accessoires d'une session à l'autre, et chaque double reçoit les siens au hasard.
+couronne, chapeau de fête, béret, casque hi-fi), des lunettes (rondes ou de soleil),
+quelque chose autour du cou (nœud papillon ou écharpe) et un objet dans la patte
+(baguette magique ou canne). Il commente son nouveau look, garde ses accessoires d'une
+session à l'autre, et chaque double reçoit les siens au hasard.
 
 ![Les accessoires](docs/accessoires.png)
+
+- **Casque hi-fi** : des notes de musique flottent autour de lui et il danse plus souvent.
+- **Baguette magique** : Animations → « Lance un sort » pour changer de couleur ; il lui
+  arrive aussi de jeter un sort à un double tout proche.
+- **Canne** : posée au sol, elle suit ses pas quand il marche.
+
+![Casque, baguette et canne](docs/objets.png)
 
 ### Taille
 
