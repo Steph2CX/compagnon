@@ -41,6 +41,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
+#include <cstring>
 #include <ctime>
 #include <optional>
 #include <random>
@@ -98,14 +99,21 @@ const char *const HATS[] = {"Aucun", "Haut-de-forme", "Casquette", "Bonnet de No
                             "Chapeau de sorcier", "Chapeau de cowboy", "Casque de chantier"};
 // hauteur du haut du chapeau par rapport au haut du corps (l'antenne sort au-dessus)
 const double HAT_TOP[] = {0, -23, -11, -21, -16, -37, -14, -8, -40, -19, -12};
-const char *const GLASSES[] = {"Aucunes", "Lunettes rondes", "Lunettes de soleil", "Monocle", "Lunettes 3D"};
+const char *const GLASSES[] = {"Aucunes", "Lunettes rondes", "Lunettes de soleil", "Monocle", "Lunettes 3D",
+                               "Lunettes cœur", "Lunettes étoiles", "Lunettes d'aviateur", "Lunettes pixel",
+                               "Masque de plongée", "Lunettes d'intello"};
+// Costumes de super-héros (et autres) : des tenues originales, pas celles de personnages existants.
+const char *const COSTUMES[] = {"Aucun", "Super-héros à cape", "Toile d'araignée", "Héros de la nuit",
+                                "Ninja", "Astronaute", "Vampire", "Pirate"};
 const char *const NECKS[] = {"Rien", "Nœud papillon", "Écharpe", "Écharpe de foot",
                              "Collier de fleurs", "Médaille d'or", "Cravate"};
 const char *const ITEMS[] = {"Rien", "Baguette magique", "Canne", "Tasse de café",
                              "Ballon de baudruche", "Parapluie", "Ballon de foot"};
 // place prise au-dessus de la tête par l'objet tenu (pour décaler la bulle)
 const double ITEM_TOP[] = {0, 0, 0, 0, 46, 38, 0};
-constexpr int N_HATS = 11, N_GLASSES = 5, N_NECKS = 7, N_ITEMS = 7;
+constexpr int N_HATS = 11, N_GLASSES = 11, N_NECKS = 7, N_ITEMS = 7, N_COSTUMES = 8;
+constexpr int COS_SUPER = 1, COS_TOILE = 2, COS_NUIT = 3, COS_NINJA = 4, COS_ASTRO = 5, COS_VAMPIRE = 6,
+              COS_PIRATE = 7;
 constexpr int HAT_CASQUE = 7, ITEM_BAGUETTE = 1, ITEM_CANNE = 2, ITEM_CAFE = 3, ITEM_BALLON = 4,
               ITEM_PARAPLUIE = 5, ITEM_FOOT = 6, NECK_FOOT = 3;
 const QStringList PHRASES_OBJET[N_ITEMS] = {
@@ -123,6 +131,23 @@ const QStringList PHRASES_LUNETTES[N_GLASSES] = {
     {"Trop cool avec mes lunettes de soleil.", "Le soleil de l'écran m'éblouit."},
     {"Hmm, intéressant...", "Fort bien, fort bien.", "Je suis un fin observateur."},
     {"Waouh, tout sort de l'écran !", "C'est en relief !"},
+    {"Je vois la vie en rose !", "Tout le monde est mignon, avec ces lunettes.", "Amoureux de mon bureau."},
+    {"Je suis une star !", "Pas de photos, s'il vous plaît.", "Les étoiles, c'est mon truc."},
+    {"Prêt au décollage !", "Tour de contrôle, ici le compagnon.", "Je vole en rase-mottes."},
+    {"Ouais. Je sais.", "Trop stylé en 8 bits.", "Pixel art, mon style."},
+    {"Glou glou !", "Je pars explorer les fonds marins.", "Il y a des poissons dans ton écran ?"},
+    {"Selon mes calculs...", "J'ai lu tous les livres de la bibliothèque.", "Techniquement, je suis un génie."},
+};
+const QStringList PHRASES_COSTUME[N_COSTUMES] = {
+    {},
+    {"Super-compagnon, à la rescousse !", "Ma cape me rend plus rapide !", "Un héros ne dort jamais. Enfin, si.",
+     "Tremblez, les bugs !"},
+    {"Mon sens d'araignée me picote !", "Je tisse ma toile sur ton bureau.", "Huit pattes ? Non, quatre, ça suffit."},
+    {"Je suis la nuit...", "Je veille sur ton bureau.", "Personne ne connaît ma vraie identité."},
+    {"Silencieux comme une ombre.", "Tu ne m'as pas vu passer.", "Hiya !"},
+    {"Petit pas pour un compagnon...", "Houston, on a un problème !", "Il n'y a pas d'air sur ce bureau ?"},
+    {"Je ne bois que du jus de tomate.", "Mouahaha !", "Fermez les volets, il fait jour !"},
+    {"À l'abordage !", "Où est mon trésor ?", "Hissez la grand-voile, moussaillons !", "Arrr !"},
 };
 const QStringList PHRASES_COU[N_NECKS] = {
     {},
@@ -322,6 +347,9 @@ double random01() { return uniform(0.0, 1.0); }
 int randint(int a, int b) { return std::uniform_int_distribution<int>(a, b)(rng()); }
 const QString &choice(const QStringList &l) { return l[randint(0, int(l.size()) - 1)]; }
 
+// Temps de lecture d'une bulle (s) : assez pour lire tranquillement, selon la longueur.
+double readTime(const QString &text) { return std::clamp(1.8 + text.size() * 0.075, 2.0, 10.0); }
+
 double now() {
     using namespace std::chrono;
     return duration<double>(steady_clock::now().time_since_epoch()).count();
@@ -370,6 +398,59 @@ struct InputShape {
 const InputShape &inputShape() {
     static InputShape s;
     return s;
+}
+
+// Cache une fenêtre de la barre des tâches et du sélecteur de bureaux (X11 : _NET_WM_STATE).
+// Sert aux doubles : une seule icône pour toute la famille, celle du compagnon principal.
+struct XcbScreenIt {
+    uint32_t *root;  // le premier champ de xcb_screen_t est la fenêtre racine
+    int rem, index;
+};
+struct XcbAtomReply {
+    uint8_t type, pad;
+    uint16_t seq;
+    uint32_t len, atom;
+};
+void hideFromTaskbar(WId win) {
+    auto *x11 = qApp->nativeInterface<QNativeInterface::QX11Application>();
+    if (!x11) return;
+    static void *xcb = dlopen("libxcb.so.1", RTLD_LAZY);
+    if (!xcb) return;
+    using InternFn = XcbCookie (*)(void *, uint8_t, uint16_t, const char *);
+    using InternReplyFn = XcbAtomReply *(*)(void *, XcbCookie, void **);
+    using SetupFn = const void *(*)(void *);
+    using RootsFn = XcbScreenIt (*)(const void *);
+    using SendFn = XcbCookie (*)(void *, uint8_t, uint32_t, uint32_t, const char *);
+    using FlushFn = int (*)(void *);
+    auto intern = reinterpret_cast<InternFn>(dlsym(xcb, "xcb_intern_atom"));
+    auto internReply = reinterpret_cast<InternReplyFn>(dlsym(xcb, "xcb_intern_atom_reply"));
+    auto setup = reinterpret_cast<SetupFn>(dlsym(xcb, "xcb_get_setup"));
+    auto roots = reinterpret_cast<RootsFn>(dlsym(xcb, "xcb_setup_roots_iterator"));
+    auto send = reinterpret_cast<SendFn>(dlsym(xcb, "xcb_send_event"));
+    auto flush = reinterpret_cast<FlushFn>(dlsym(xcb, "xcb_flush"));
+    if (!intern || !internReply || !setup || !roots || !send || !flush) return;
+    void *c = x11->connection();
+    if (!c) return;  // pas de vrai serveur X (tests hors écran)
+    auto atom = [&](const char *name) -> uint32_t {
+        XcbAtomReply *r = internReply(c, intern(c, 0, uint16_t(strlen(name)), name), nullptr);
+        uint32_t a = r ? r->atom : 0;
+        free(r);
+        return a;
+    };
+    const uint32_t root = *roots(setup(c)).root;
+    const uint32_t state = atom("_NET_WM_STATE");
+    // message au gestionnaire de fenêtres : action (0 = enlever, 1 = ajouter), deux états
+    auto msg = [&](uint32_t action, uint32_t a1, uint32_t a2) {
+        struct {
+            uint8_t type, format;
+            uint16_t seq;
+            uint32_t window, msgType, data[5];
+        } ev{33 /* ClientMessage */, 32, 0, uint32_t(win), state, {action, a1, a2, 1, 0}};
+        send(c, 0, root, (1u << 20) | (1u << 19), reinterpret_cast<const char *>(&ev));
+    };
+    msg(1, atom("_NET_WM_STATE_SKIP_TASKBAR"), atom("_NET_WM_STATE_SKIP_PAGER"));
+    msg(0, atom("_NET_WM_STATE_DEMANDS_ATTENTION"), 0);
+    flush(c);
 }
 
 // Session Wayland ? (le programme passe quand même par XWayland pour placer sa fenêtre)
@@ -477,7 +558,8 @@ private:
 };
 
 enum class State { Idle, Walk, Sleep, Air, Thrown, Drag, Dance, Wave, Roll, Stretch, Look,
-                   Spin, Laugh, Sneeze, Meditate, Tap, Juggle, Hiccup, Gum, Shiver, Butterfly, Read };
+                   Spin, Laugh, Sneeze, Meditate, Tap, Juggle, Hiccup, Gum, Shiver, Butterfly, Read,
+                   Lift, Soap, Cookie, Peek, Telescope, Think };
 
 // ----------------------------------------------------------------- les doubles
 constexpr int MAX_CLONES = 8;  // chaque double coûte ~1 % de CPU
@@ -575,6 +657,7 @@ public:
             glasses = std::clamp(settings.value("lunettes", 0).toInt(), 0, N_GLASSES - 1);
             neck = std::clamp(settings.value("cou", 0).toInt(), 0, N_NECKS - 1);
             item = std::clamp(settings.value("objet", 0).toInt(), 0, N_ITEMS - 1);
+            costume = std::clamp(settings.value("costume", 0).toInt(), 0, N_COSTUMES - 1);
             x = geo.x() + randint(0, std::max(1, geo.width() - W));
             y = ground();
         } else {
@@ -588,6 +671,7 @@ public:
             glasses = random01() < 0.3 ? randint(1, N_GLASSES - 1) : 0;
             neck = random01() < 0.3 ? randint(1, N_NECKS - 1) : 0;
             item = random01() < 0.25 ? randint(1, N_ITEMS - 1) : 0;
+            costume = random01() < 0.25 ? randint(1, N_COSTUMES - 1) : 0;
             x = from->x;
             y = from->y - 1;
             int dir = (right() - x > x - left()) ? 1 : -1;
@@ -686,6 +770,15 @@ protected:
     }
 
     // ------------------------------------------------------------------ dessin
+    void showEvent(QShowEvent *e) override {
+        QWidget::showEvent(e);
+        if (!isMain) {  // une seule icône dans la barre des tâches : celle du compagnon principal
+            QPointer<Compagnon> self = this;
+            for (int ms : {0, 300, 1500})
+                QTimer::singleShot(ms, this, [self] { if (self) hideFromTaskbar(self->winId()); });
+        }
+    }
+
     void paintEvent(QPaintEvent *) override {
         QPainter p(this);
         p.setRenderHint(QPainter::Antialiasing);
@@ -724,7 +817,10 @@ protected:
     }
 
     // Place la bulle près du perso (toujours dans la fenêtre) et dessine sa pointe vers lui.
-    QRect drawBubble(QPainter &p) {
+    // Où placer sa bulle (coordonnées écran). Les bulles des autres compagnons, plus
+    // anciennes, gardent leur place : il pousse la sienne à côté (ou au-dessus).
+    // normalOut : coin de la bulle sans évitement (pour la longueur de la pointe).
+    QRectF bubbleLayout(QPointF *normalOut = nullptr, int depth = 0) {
         const double bw = bubblePix.width() / bubblePix.devicePixelRatio() - 4;
         const double bh = bubblePix.height() / bubblePix.devicePixelRatio() - 4;
         const QPointF a = anchorLocal();
@@ -739,7 +835,79 @@ protected:
         }
         tl.setX(std::clamp(tl.x(), 2.0, D - bw - 2));
         tl.setY(std::clamp(tl.y(), 2.0, D - bh - 2));
-        const QRectF r(tl, QSizeF(bw, bh));
+        const QPointF wp(winPos());
+        if (normalOut) *normalOut = tl + wp;
+        std::vector<QRectF> others;
+        if (depth < 8)
+            for (Compagnon *c : all)
+                if (c != this && !c->bubble.isEmpty() && !c->bubblePix.isNull() &&
+                    (c->bubbleSince < bubbleSince || (c->bubbleSince == bubbleSince && c < this)))
+                    others.push_back(c->bubbleLayout(nullptr, depth + 1).translated(-wp).adjusted(-5, -5, 5, 5));
+        if (!others.empty()) {
+            // Places possibles : la normale, puis à gauche, à droite, au-dessus ou au-dessous de
+            // chaque autre bulle (et de leur ensemble). On garde la plus proche qui ne touche rien.
+            auto fits = [&](QPointF c) { return c.x() >= 2 && c.x() <= D - bw - 2 && c.y() >= 2 && c.y() <= D - bh - 2; };
+            auto overlap = [&](QPointF c) {
+                const QRectF me(c, QSizeF(bw, bh));
+                double area = 0;
+                for (const QRectF &o : others) {
+                    const QRectF i = me.intersected(o);
+                    if (!i.isEmpty()) area += i.width() * i.height();
+                }
+                return area;
+            };
+            std::vector<QPointF> cand{tl};
+            double topAll = 1e9, bottomAll = -1e9, leftAll = 1e9, rightAll = -1e9;
+            for (const QRectF &o : others) {
+                cand.push_back({o.left() - bw, tl.y()});
+                cand.push_back({o.right(), tl.y()});
+                cand.push_back({tl.x(), o.top() - bh});
+                cand.push_back({tl.x(), o.bottom()});
+                topAll = std::min(topAll, o.top());
+                bottomAll = std::max(bottomAll, o.bottom());
+                leftAll = std::min(leftAll, o.left());
+                rightAll = std::max(rightAll, o.right());
+            }
+            cand.push_back({tl.x(), topAll - bh});
+            cand.push_back({tl.x(), bottomAll});
+            cand.push_back({leftAll - bw, tl.y()});
+            cand.push_back({rightAll, tl.y()});
+            // et les mêmes, recalées dans la fenêtre
+            const size_t nRaw = cand.size();
+            for (size_t i = 0; i < nRaw; ++i)
+                cand.push_back({std::clamp(cand[i].x(), 2.0, D - bw - 2), std::clamp(cand[i].y(), 2.0, D - bh - 2)});
+            // s'éloigner du perso (au-dessus au sol…) coûte un peu plus que glisser le long du bord
+            const bool horizontal = sf == Surface::Floor || sf == Surface::Ceiling;
+            auto cost = [&](QPointF c) {
+                const double dx = std::abs(c.x() - tl.x()), dy = std::abs(c.y() - tl.y());
+                return horizontal ? dx + dy * 1.5 : dx * 1.5 + dy;
+            };
+            QPointF best = tl;
+            double bestOv = overlap(tl), bestCost = 0;
+            for (const QPointF &c : cand) {
+                if (!fits(c)) continue;
+                const double ov = overlap(c), co = cost(c);
+                if (ov < bestOv - 0.5 || (std::abs(ov - bestOv) <= 0.5 && co < bestCost)) {
+                    best = c;
+                    bestOv = ov;
+                    bestCost = co;
+                }
+            }
+            tl = best;
+        }
+        return QRectF(tl, QSizeF(bw, bh)).translated(wp);
+    }
+
+    QRect drawBubble(QPainter &p) {
+        const double bw = bubblePix.width() / bubblePix.devicePixelRatio() - 4;
+        const double bh = bubblePix.height() / bubblePix.devicePixelRatio() - 4;
+        const QPointF a = anchorLocal();
+        const Surface sf = visualSurface();
+        QPointF normalTl;
+        const QPointF wp(winPos());
+        const QRectF r = bubbleLayout(&normalTl).translated(-wp);
+        normalTl -= wp;
+        bubbleScreen = r.translated(wp);
         p.drawPixmap(QPointF(r.left() - 2, r.top() - 2), bubblePix);
 
         // pointe : base posée sur le bord de la bulle, du côté du perso
@@ -748,22 +916,26 @@ protected:
         switch (sf) {
             case Surface::Floor: {
                 double tx = along(a.x(), r.left(), r.right());
-                b1 = {tx - 7, r.bottom()}; b2 = {tx + 7, r.bottom()}; tip = {tx + 2, r.bottom() + 9};
+                b1 = {tx - 7, r.bottom()}; b2 = {tx + 7, r.bottom()};
+                tip = {tx + 2, std::max(r.bottom() + 9, normalTl.y() + bh + 9)};
                 break;
             }
             case Surface::Ceiling: {
                 double tx = along(a.x(), r.left(), r.right());
-                b1 = {tx - 7, r.top()}; b2 = {tx + 7, r.top()}; tip = {tx + 2, r.top() - 9};
+                b1 = {tx - 7, r.top()}; b2 = {tx + 7, r.top()};
+                tip = {tx + 2, std::min(r.top() - 9, normalTl.y() - 9)};
                 break;
             }
             case Surface::Left: {
                 double ty = along(a.y(), r.top(), r.bottom());
-                b1 = {r.left(), ty - 7}; b2 = {r.left(), ty + 7}; tip = {r.left() - 9, ty + 2};
+                b1 = {r.left(), ty - 7}; b2 = {r.left(), ty + 7};
+                tip = {std::min(r.left() - 9, normalTl.x() - 9), ty + 2};
                 break;
             }
             case Surface::Right: {
                 double ty = along(a.y(), r.top(), r.bottom());
-                b1 = {r.right(), ty - 7}; b2 = {r.right(), ty + 7}; tip = {r.right() + 9, ty + 2};
+                b1 = {r.right(), ty - 7}; b2 = {r.right(), ty + 7};
+                tip = {std::max(r.right() + 9, normalTl.x() + bw + 9), ty + 2};
                 break;
             }
         }
@@ -902,8 +1074,9 @@ private:
     }
 
     void say(const QString &text, double duration = 3.5) {
+        if (bubble.isEmpty()) bubbleSince = now();  // la plus ancienne bulle garde sa place
         bubble = text;
-        bubbleUntil = now() + duration;
+        bubbleUntil = now() + std::max(duration, readTime(text));
         renderBubble();  // dessinée une seule fois, puis simplement recopiée
         update();
     }
@@ -1052,6 +1225,42 @@ private:
                     "« Il était une fois un petit compagnon... »"}), 2.5);
     }
 
+    void lift() {
+        setState(State::Lift, 4.2);
+        animStep = -1;
+        say(choice({"C'est l'heure du sport !", "Regarde mes muscles !", "Allez, trois séries !"}), 1.8);
+    }
+
+    void soapBubbles() {
+        setState(State::Soap, 5);
+        say(choice({"Des bulles de savon !", "Fffffff...", "Regarde comme elles brillent !"}), 2);
+    }
+
+    void eatCookie() {
+        setState(State::Cookie, 4.5);
+        animStep = 0;
+        say(choice({"C'est l'heure du goûter !", "Un petit cookie, ça ne se refuse pas.", "Miam, un cookie !"}), 1.8);
+    }
+
+    void peekaboo() {
+        setState(State::Peek, 2.8);
+        animStep = 0;
+        say(choice({"Tu ne me vois plus !", "Je suis caché !", "Où je suis ?"}), 1.4);
+    }
+
+    void telescope() {
+        if (surface != Surface::Floor || !onGround()) return;
+        setState(State::Telescope, 6.5);
+        animStep = 0;
+        say(choice({"Je regarde les étoiles...", "Voyons voir ce qu'il y a là-haut.", "Mission : astronomie !"}), 2);
+    }
+
+    void think() {
+        setState(State::Think, 5);
+        animStep = 0;
+        say(choice({"Hmm... laisse-moi réfléchir.", "Hmmm...", "Une seconde, je réfléchis."}), 2);
+    }
+
     // Position du papillon (repère du perso) à l'instant at de l'animation.
     QPointF butterflyPos(double at, double cx, double top) const {
         const double s = butterflySeed;
@@ -1063,9 +1272,9 @@ private:
 
     // Change un accessoire au hasard (en mettre, en changer ou en enlever).
     void randomOutfitChange() {
-        const int slot = randint(0, 3);
-        const int n = slot == 0 ? N_HATS : slot == 1 ? N_GLASSES : slot == 2 ? N_NECKS : N_ITEMS;
-        const int cur = slot == 0 ? hat : slot == 1 ? glasses : slot == 2 ? neck : item;
+        const int slot = randint(0, 4);
+        const int n = slot == 0 ? N_HATS : slot == 1 ? N_GLASSES : slot == 2 ? N_NECKS : slot == 3 ? N_ITEMS : N_COSTUMES;
+        const int cur = slot == 0 ? hat : slot == 1 ? glasses : slot == 2 ? neck : slot == 3 ? item : costume;
         int v;
         if (cur != 0 && random01() < 0.25) {
             v = 0;  // il l'enlève
@@ -1107,17 +1316,20 @@ private:
         if (glasses) l.push_back(&PHRASES_LUNETTES[glasses]);
         if (neck) l.push_back(&PHRASES_COU[neck]);
         if (item) l.push_back(&PHRASES_OBJET[item]);
+        if (costume) l.push_back(&PHRASES_COSTUME[costume]);
         if (l.empty()) return choice(PHRASES);
         return choice(*l[randint(0, int(l.size()) - 1)]);
     }
 
     // Place au-dessus de la tête prise par le chapeau ou l'objet tenu.
-    double headroom() const { return std::max(-HAT_TOP[hat], ITEM_TOP[item]); }
+    double headroom() const {
+        return std::max({-HAT_TOP[hat], ITEM_TOP[item], costume == COS_ASTRO ? 26.0 : costume == COS_NUIT ? 12.0 : 0.0});
+    }
 
-    // slot 0 = chapeau, 1 = lunettes, 2 = cou, 3 = dans la patte
+    // slot 0 = chapeau, 1 = lunettes, 2 = cou, 3 = dans la patte, 4 = costume
     void setAccessory(int slot, int value, bool talk = true) {
-        static const char *const keys[] = {"chapeau", "lunettes", "cou", "objet"};
-        int &v = slot == 0 ? hat : slot == 1 ? glasses : slot == 2 ? neck : item;
+        static const char *const keys[] = {"chapeau", "lunettes", "cou", "objet", "costume"};
+        int &v = slot == 0 ? hat : slot == 1 ? glasses : slot == 2 ? neck : slot == 3 ? item : costume;
         v = value;
         if (isMain) settings.setValue(keys[slot], value);
         squash = 0.35;
@@ -1129,7 +1341,8 @@ private:
                 const QStringList &l = slot == 0 ? PHRASES_CHAPEAU[value]
                                      : slot == 1 ? PHRASES_LUNETTES[value]
                                      : slot == 2 ? PHRASES_COU[value]
-                                                 : PHRASES_OBJET[value];
+                                     : slot == 3 ? PHRASES_OBJET[value]
+                                                 : PHRASES_COSTUME[value];
                 say(l.isEmpty() ? QString("Tu aimes mon nouveau look ?") : choice(l), 2.5);
             }
         }
@@ -1174,7 +1387,9 @@ private:
                  state == State::Laugh || state == State::Sneeze || state == State::Meditate ||
                  state == State::Tap || state == State::Juggle || state == State::Hiccup ||
                  state == State::Gum || state == State::Shiver || state == State::Butterfly ||
-                 state == State::Read || t < heartsUntil)
+                 state == State::Read || state == State::Lift || state == State::Soap ||
+                 state == State::Cookie || state == State::Peek || state == State::Telescope ||
+                 state == State::Think || t < heartsUntil)
             fps = FPS_WALK;
         else if (state == State::Sleep)
             fps = FPS_SLEEP;
@@ -1200,7 +1415,7 @@ private:
         if (surface == Surface::Floor) {
             // rencontre avec un double, ou (rarement) il se dédouble tout seul
             if (all.size() > 1 && random01() < 0.25 && seekFriend()) return;
-            if (all.size() < 5 && random01() < 0.05) {
+            if (all.size() < 6 && random01() < 0.12) {
                 duplicate();
                 setState(State::Idle, 2);
                 return;
@@ -1220,13 +1435,34 @@ private:
                     return;
                 }
             }
+            // un autre compagnon est sur lui : il s'écarte
+            if (Compagnon *n = neighbour(); n && !inConvo) {
+                const double g = personalSpace();
+                const double dir = x < n->x ? -1 : x > n->x ? 1 : (random01() < 0.5 ? -1 : 1);
+                double tx = std::clamp(x + dir * uniform(g, 2 * g), left(), right());
+                if (std::abs(tx - floorPos(n)) < g) tx = std::clamp(floorPos(n) - dir * uniform(g, 2 * g), left(), right());
+                if (random01() < 0.4) say(choice({"Pardon, je me pousse.", "Oups, je te marchais dessus !", "Un peu de place !"}), 1.8);
+                walkTo(tx, false);
+                return;
+            }
+            if (random01() < 0.14) {  // une des animations les plus récentes
+                switch (randint(0, 5)) {
+                    case 0: lift(); break;
+                    case 1: soapBubbles(); break;
+                    case 2: eatCookie(); break;
+                    case 3: peekaboo(); break;
+                    case 4: telescope(); break;
+                    default: think(); break;
+                }
+                return;
+            }
             if (r < 0.22) {
-                walkTo(uniform(left(), right()), false);
+                walkTo(freeX(left(), right()), false);
             } else if (r < 0.30) {
                 if (climbEnabled)
                     walkToCorner();
                 else
-                    walkTo(uniform(left(), right()), false);
+                    walkTo(freeX(left(), right()), false);
             } else if (r < 0.38) {
                 setState(State::Idle, uniform(2, 5));
             } else if (r < 0.44) {
@@ -1276,6 +1512,15 @@ private:
             }
         } else {
             const QStringList &ici = surface == Surface::Ceiling ? PHRASES_PLAFOND : PHRASES_MUR;
+            if (random01() < 0.07) {
+                switch (randint(0, 3)) {
+                    case 0: eatCookie(); break;
+                    case 1: peekaboo(); break;
+                    case 2: soapBubbles(); break;
+                    default: think(); break;
+                }
+                return;
+            }
             if (r < 0.28) {
                 walkTo(uniform(uMin(), uMax()), false);
             } else if (r < 0.55) {
@@ -1521,6 +1766,7 @@ private:
         if (!bubble.isEmpty() && n > bubbleUntil) {
             bubble.clear();
             bubblePix = QPixmap();
+            bubbleScreen = QRectF();
         }
 
         // clignement des yeux
@@ -1550,6 +1796,39 @@ private:
                     n < 3 ? 0.8 : 2);
             }
         }
+        {
+            const double at = t - animStart;
+            if (state == State::Lift) {  // une répétition à chaque fois que la barre est en haut
+                const int n = at >= 30 ? int((at - 30) / 60) : -1;
+                if (n > animStep && n < 3) {
+                    animStep = n;
+                    say(n < 2 ? QString::number(n + 1) + " !" : choice({"Et 3 ! Je suis musclé !", "3 ! Ouf, quel effort !",
+                                                                       "Et de 3 ! Je vais avoir des courbatures."}),
+                        n < 2 ? 0.9 : 2.2);
+                }
+            } else if (state == State::Cookie) {  // croque à 30, 60, 90, 120
+                const int n = std::min(4, int(at / 30));
+                if (n > animStep) {
+                    animStep = n;
+                    if (n == 1) say("Crounch !", 1);
+                    if (n == 4) say(choice({"Miam, délicieux !", "Plus de cookie... snif.", "J'en reprendrais bien un."}), 2);
+                }
+            } else if (state == State::Peek && animStep == 0 && at >= 44) {
+                animStep = 1;
+                squash = -0.2;
+                say(choice({"Coucou !", "Me revoilà !", "Bouh !"}), 1.5);
+            } else if (state == State::Telescope && animStep == 0 && at >= 110) {
+                animStep = 1;
+                say(choice({"Je vois Saturne et ses anneaux !", "Tiens, une étoile filante ! Fais un vœu.",
+                            "La Lune est à 384 400 km. Coucou la Lune !",
+                            "Je crois qu'un extraterrestre me fait coucou !",
+                            "Jupiter est si grande qu'on pourrait y ranger plus de 1 300 Terres !"}), 3);
+            } else if (state == State::Think && animStep == 0 && at >= 120) {
+                animStep = 1;
+                squash = -0.2;
+                say("Eurêka ! " + choice(PHRASES_SAVANT), 3.5);
+            }
+        }
         if (state == State::Gum && !gumPopped && t - animStart >= 72) {
             gumPopped = true;
             squash = 0.3;
@@ -1570,6 +1849,13 @@ private:
             update();
             applyRate();
             return;
+        }
+
+        // posé au sol mais encore « en vol » (saut annulé, atterrissage manqué) : il se pose
+        if ((state == State::Air || state == State::Thrown) && surface == Surface::Floor && onGround() && vy >= 0) {
+            vx = 0;
+            flipping = false;
+            setState(State::Idle, uniform(1, 3));
         }
 
         // physique (en l'air) : pas fixes pour rester stable quelle que soit la cadence
@@ -1642,6 +1928,36 @@ private:
             pushing = false;
         }
 
+        // Deux compagnons arrêtés l'un sur l'autre : ils s'écartent doucement, à petits pas.
+        shuffle = std::max(0.0, shuffle - k);
+        if (surface == Surface::Floor && onGround() && !turning && !follow &&
+            state != State::Walk && state != State::Roll && state != State::Air && state != State::Thrown) {
+            // poussée de tous les voisins trop proches (partenaire de discussion compris)
+            const double g = personalSpace() * 0.75;
+            double push = 0;
+            for (Compagnon *o : all) {
+                if (o == this || o->surface != Surface::Floor || !o->onGround() || o->state == State::Drag ||
+                    o->state == State::Walk)
+                    continue;
+                const double d = x - o->x;
+                if (std::abs(d) >= g) continue;
+                const double sgn = d < 0 ? -1 : d > 0 ? 1 : (this < o ? -1 : 1);
+                push += sgn * (1 - std::abs(d) / g);  // plus il est près, plus ça pousse
+            }
+            // contre un bord : il ne peut pas reculer, c'est l'autre qui bouge
+            if ((push < 0 && x <= left() + 0.5) || (push > 0 && x >= right() - 0.5)) push = 0;
+            if (std::abs(push) > 0.05) {
+                const double dir = push < 0 ? -1 : 1;
+                const double nx = std::clamp(x + dir * 0.9 * SCALE * k, left(), right());
+                if (nx != x) {
+                    if (!inConvo) facing = int(dir);  // en pleine discussion, il garde l'autre en face
+                    x = nx;
+                    phase += 0.3 * k;
+                    shuffle = 3;
+                }
+            }
+        }
+
         if (n > stateUntil && !follow) {
             if (state == State::Sleep) {
                 say("Mmh... j'ai bien dormi !", 2.5);
@@ -1682,6 +1998,13 @@ private:
         QAction *aShiver = anim->addAction("Grelotte");
         QAction *aButterfly = anim->addAction("Joue avec un papillon");
         QAction *aRead = anim->addAction("Lit un livre");
+        QAction *aLift = anim->addAction("Soulève des haltères");
+        QAction *aSoap = anim->addAction("Bulles de savon");
+        QAction *aCookie = anim->addAction("Mange un cookie");
+        QAction *aPeek = anim->addAction("Coucou caché");
+        QAction *aTelescope = anim->addAction("Regarde les étoiles");
+        QAction *aThink = anim->addAction("Réfléchit");
+        aTelescope->setEnabled(floor);
         QAction *aOutfit = anim->addAction("Change de tenue");
         aFlip->setEnabled(floor);
         aMeditate->setEnabled(floor);
@@ -1737,6 +2060,7 @@ private:
         addSlot("Lunettes", GLASSES, N_GLASSES, glasses, 1);
         addSlot("Autour du cou", NECKS, N_NECKS, neck, 2);
         addSlot("Dans la patte", ITEMS, N_ITEMS, item, 3);
+        addSlot("Costume", COSTUMES, N_COSTUMES, costume, 4);
         acc->addSeparator();
         QAction *aRandAcc = acc->addAction("Au hasard !");
         QAction *aNoAcc = acc->addAction("Tout enlever");
@@ -1779,11 +2103,12 @@ private:
             setAccessory(1, random01() < 0.5 ? randint(1, N_GLASSES - 1) : 0, false);
             setAccessory(2, random01() < 0.5 ? randint(1, N_NECKS - 1) : 0, false);
             setAccessory(3, random01() < 0.4 ? randint(1, N_ITEMS - 1) : 0, false);
+            setAccessory(4, random01() < 0.4 ? randint(1, N_COSTUMES - 1) : 0, false);
             say("Alors, j'ai du style ?", 2.5);
             return;
         }
         if (a == aNoAcc) {
-            for (int sl = 0; sl < 4; ++sl) setAccessory(sl, 0, false);
+            for (int sl = 0; sl < 5; ++sl) setAccessory(sl, 0, false);
             say("Tout nu, comme au premier jour !", 2.5);
             return;
         }
@@ -1831,6 +2156,19 @@ private:
             butterfly();
         } else if (a == aRead) {
             readBook();
+        } else if (a == aLift) {
+            lift();
+        } else if (a == aSoap) {
+            soapBubbles();
+        } else if (a == aCookie) {
+            eatCookie();
+        } else if (a == aPeek) {
+            peekaboo();
+        } else if (a == aTelescope) {
+            follow = false;
+            telescope();
+        } else if (a == aThink) {
+            think();
         } else if (a == aOutfit) {
             spin(true);
         } else if (a == aSpell) {
@@ -1908,6 +2246,44 @@ private:
                (state == State::Idle || state == State::Walk);
     }
 
+    // Distance entre deux compagnons qui discutent (ils ne se chevauchent pas).
+    static double personalSpace() { return 95 * SCALE; }
+
+    // Où sera un compagnon au sol : sa destination s'il marche, sinon sa position.
+    static double floorPos(const Compagnon *c) { return c->state == State::Walk && c->targetU ? *c->targetU : c->x; }
+
+    // Un autre compagnon posé au sol, trop près de lui.
+    Compagnon *neighbour(double f = 0.7) const {
+        if (surface != Surface::Floor || !onGround()) return nullptr;
+        for (Compagnon *c : all)
+            if (c != this && c->surface == Surface::Floor && c->onGround() && c->state != State::Drag &&
+                c != partner && std::abs(c->x - x) < personalSpace() * f)
+                return c;
+        return nullptr;
+    }
+
+    // Une place libre au sol entre lo et hi (loin des autres compagnons, si possible).
+    double freeX(double lo, double hi) const {
+        double best = uniform(lo, hi), bestD = -1;
+        for (int i = 0; i < 10; ++i) {
+            const double v = uniform(lo, hi);
+            double d = 1e9;
+            for (Compagnon *c : all)
+                if (c != this && c->surface == Surface::Floor) d = std::min(d, std::abs(floorPos(c) - v));
+            if (d >= personalSpace()) return v;
+            if (d > bestD) bestD = d, best = v;
+        }
+        return best;
+    }
+
+    // Où se placer pour discuter avec f : à côté de lui, du côté où il y a de la place.
+    double meetSpot(const Compagnon *f) const {
+        const double g = personalSpace();
+        double side = x < f->x ? -1 : 1;  // de préférence, il reste de son côté
+        if (f->x + side * g < left() || f->x + side * g > right()) side = -side;
+        return std::clamp(f->x + side * g, left(), right());
+    }
+
     // Choisit un double libre et marche jusqu'à lui.
     bool seekFriend() {
         if (surface != Surface::Floor || !onGround()) return false;
@@ -1922,18 +2298,25 @@ private:
         f->cornerOnArrive = false;
         f->setState(State::Idle, 12);
         f->facing = x > f->x ? 1 : -1;
-        walkTo(f->x + (f->x > x ? -95 : 95), false);
-        if (std::abs(f->x - x) < 120) tryMeet();
+        meetTries = 0;
+        walkTo(meetSpot(f), false);  // arrivé, il appelle tryMeet()
         return true;
     }
 
     void tryMeet() {
         Compagnon *f = meetTarget;
         meetTarget = nullptr;
-        if (f && f->available() && available() && std::abs(f->x - x) < 220)
+        const double d = f ? std::abs(f->x - x) : 0;
+        if (f && f->available() && available() && d < 220) {
+            if (d < personalSpace() * 0.75 && meetTries++ < 2) {  // trop près : il se place à côté
+                meetTarget = f;
+                walkTo(meetSpot(f), false);
+                return;
+            }
             startConversation(f);
-        else
+        } else {
             setState(State::Idle, uniform(1.5, 3));
+        }
     }
 
     void startConversation(Compagnon *o) {
@@ -1943,7 +2326,8 @@ private:
         o->partner = this;
         facing = o->x > x ? 1 : -1;
         o->facing = -facing;
-        const double len = DIALOGUES[di].lines.size() * 2.4 + 5;
+        double len = 5;
+        for (const QString &l : DIALOGUES[di].lines) len += readTime(l) + 0.9;
         for (Compagnon *c : {this, o}) {
             c->targetU.reset();
             c->cornerOnArrive = false;
@@ -1964,9 +2348,12 @@ private:
         Compagnon *other = (i % 2 == 0) ? o : this;
         QString line = d.lines[i];
         line.replace("{moi}", sp->colorName()).replace("{toi}", other->colorName());
-        sp->say(line, 2.3);
+        const double dur = readTime(line) + 0.4;  // le temps de lire, puis l'autre répond
+        sp->say(line, dur);
         sp->squash = 0.15;
-        QTimer::singleShot(2400, this, [this, di, i] { convoStep(di, i + 1); });
+        for (Compagnon *c : {sp, other})  // ils restent là jusqu'à la fin de la réplique
+            c->stateUntil = std::max(c->stateUntil, now() + dur + 4);
+        QTimer::singleShot(int(dur * 1000) + 250, this, [this, di, i] { convoStep(di, i + 1); });
     }
 
     void endConversation(End end) {
@@ -2015,7 +2402,7 @@ private:
     void drawBody(QPainter &p) {
         const double cx = W / 2.0;
         const double base = H - FEET;  // niveau des pieds
-        const bool walking = state == State::Walk;
+        const bool walking = state == State::Walk || shuffle > 0;
         const bool dragged = state == State::Drag;
         const bool sleeping = state == State::Sleep;
         const bool dancing = state == State::Dance;
@@ -2034,6 +2421,12 @@ private:
         const bool shivering = state == State::Shiver;
         const bool watchingFly = state == State::Butterfly;
         const bool reading = state == State::Read;
+        const bool lifting = state == State::Lift;
+        const bool blowing = state == State::Soap;
+        const bool eating = state == State::Cookie;
+        const bool peeking = state == State::Peek;
+        const bool stargazing = state == State::Telescope;
+        const bool thinking = state == State::Think;
         const bool airborne = !onGround() && !dragged;
         const bool loved = t < heartsUntil;
         const double at = t - animStart;  // temps écoulé dans l'animation (pas de 1/40 s)
@@ -2056,6 +2449,11 @@ private:
         if (sneezing && at < 48) {  // il se gonfle avant d'éternuer
             bh += at / 48.0 * 7;
             bw -= at / 48.0 * 3;
+        }
+        const double liftK = lifting ? (1 - std::cos(at * 2 * M_PI / 60)) / 2 : 0;  // 1 = barre en haut
+        if (lifting) {  // il se tasse sous l'effort
+            bh -= liftK * 4;
+            bw += liftK * 3;
         }
         if (stretching) {  // il s'étire vers le haut puis se tasse
             stretchK = std::sin(std::min(1.0, at / 100.0) * M_PI);
@@ -2120,6 +2518,8 @@ private:
             p.translate(-cx, -c);
         }
 
+        if (costume) drawCostumeBack(p, body, cx, base, walking);
+
         // pattes articulées : hanche cachée sous le corps, genou, pied posé au sol
         const double legX[4] = {-21, -8, 8, 21};
         const double seg = (legsH + 4) / 2.0 * 1.13;  // longueur cuisse = tibia (genoux un peu pliés)
@@ -2176,6 +2576,7 @@ private:
         p.setPen(Qt::NoPen);
         p.setBrush(QColor(255, 255, 255, 60));
         p.drawEllipse(QRectF(body.left() + 10, body.top() + 6, 18, 10));
+        if (costume) drawCostumeBody(p, path, body, cx, cx + facing * 5, body.top() + bh * 0.45, cDark);
 
         // bras : il fait coucou, ou tient un objet
         if (waving || (item && item != ITEM_FOOT)) {
@@ -2228,7 +2629,8 @@ private:
         p.drawEllipse(QRectF(fx + 15, ey + 6, 10, 6));
 
         const double eyes[2] = {-11, 11};
-        const bool happy = dancing || waving || loved || laughing;
+        const bool happy = dancing || waving || loved || laughing || (peeking && at >= 44) || (thinking && at >= 120) ||
+                           (eating && at >= 120);
         const bool eyesShut = meditating || (sneezing && at >= 40 && at < 66) || (shivering && std::fmod(at, 40) < 22);
         p.setBrush(INK);
         if (sleeping || stretching || eyesShut || (blink > 0 && !dragged && !happy)) {
@@ -2249,7 +2651,18 @@ private:
                 e.quadTo(fx + ex, ey - 6, fx + ex + 4.5, ey + 2);
                 p.drawPath(e);
             }
-        } else if (pushing) {  // yeux plissés par l'effort : > <
+        } else if (stargazing) {  // un œil fermé, l'autre collé à la lunette
+            for (double ex : eyes) {
+                if (ex * facing > 0) {
+                    p.setPen(Qt::NoPen);
+                    p.setBrush(INK);
+                    p.drawEllipse(QRectF(fx + ex - 3.5, ey - 5, 7, 10));
+                } else {
+                    p.setPen(QPen(INK, 2.5, Qt::SolidLine, Qt::RoundCap));
+                    p.drawLine(QPointF(fx + ex - 4, ey), QPointF(fx + ex + 4, ey));
+                }
+            }
+        } else if (pushing || (lifting && liftK > 0.55)) {  // yeux plissés par l'effort : > <
             p.setPen(QPen(INK, 2.3, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
             p.setBrush(Qt::NoBrush);
             for (double ex : eyes) {
@@ -2268,6 +2681,12 @@ private:
             double lx = 0, ly = 0;
             if (looking) {
                 lx = std::sin(at * 0.12) * 3.5;
+            } else if (thinking) {  // regard en l'air, vers sa bulle de pensée
+                lx = facing * 2.2;
+                ly = -2.6;
+            } else if (blowing) {  // il regarde ses bulles
+                lx = facing * 2.4;
+                ly = -1.6;
             } else if (juggling) {  // il suit les balles des yeux
                 lx = std::sin(at * 0.11) * 2.5;
                 ly = -2.4;
@@ -2319,7 +2738,15 @@ private:
         } else if (hiccuping && hicK > 0.3) {
             p.setBrush(INK);
             p.drawEllipse(QRectF(fx - 3, my - 2, 6, 6));
-        } else if (tapping || pushing || reading) {
+        } else if (blowing) {  // bouche en « o » pour souffler
+            p.drawEllipse(QRectF(fx - 2.5 + facing * 2, my - 0.5, 5, 5));
+        } else if (eating && at >= 30 && at < 150) {  // il mâche
+            p.setBrush(INK);
+            double o = std::abs(std::sin(at * 0.5)) * 4;
+            p.drawEllipse(QRectF(fx - 3.5, my, 7, 1.5 + o));
+        } else if (thinking && at < 120) {  // moue pensive
+            p.drawLine(QPointF(fx - 3, my + 2), QPointF(fx + 4, my));
+        } else if (tapping || pushing || reading || lifting) {
             p.drawLine(QPointF(fx - 4, my + 1), QPointF(fx + 4, my + 1));
         } else if (meditating) {
             QPainterPath mouth;
@@ -2368,6 +2795,86 @@ private:
             }
         }
 
+        // haltères : il les monte au-dessus de sa tête et les redescend
+        if (lifting) {
+            const double barY = body.top() + 38 - liftK * 56;
+            for (int sgn : {-1, 1}) {  // bras
+                QPointF sh(cx + sgn * (bw / 2 - 6), body.top() + bh * 0.6);
+                QPointF hd(cx + sgn * 25, barY + 1);
+                p.setPen(QPen(cDark, 10, Qt::SolidLine, Qt::RoundCap));
+                p.drawLine(sh, hd);
+                p.setPen(QPen(cBody, 6.5, Qt::SolidLine, Qt::RoundCap));
+                p.drawLine(sh, hd);
+            }
+            p.setPen(QPen(QColor(90, 90, 100), 3, Qt::SolidLine, Qt::RoundCap));
+            p.drawLine(QPointF(cx - 40, barY), QPointF(cx + 40, barY));
+            p.setPen(QPen(QColor(40, 40, 50), 1.5));
+            p.setBrush(QColor(70, 70, 82));
+            for (int sgn : {-1, 1}) {
+                p.drawRoundedRect(QRectF(cx + sgn * 36 - 4, barY - 10, 8, 20), 2, 2);
+                p.drawRoundedRect(QRectF(cx + sgn * 43 - 3, barY - 7, 6, 14), 2, 2);
+            }
+            if (liftK > 0.5) {  // goutte de sueur
+                p.setPen(Qt::NoPen);
+                p.setBrush(QColor(140, 200, 250, 220));
+                QPainterPath drop;
+                double dx = cx - facing * (bw / 2 - 2), dy = body.top() + 8 + std::fmod(at, 30) * 0.4;
+                drop.moveTo(dx, dy - 5);
+                drop.quadTo(dx + 3.5, dy + 1, dx, dy + 2.5);
+                drop.quadTo(dx - 3.5, dy + 1, dx, dy - 5);
+                p.drawPath(drop);
+            }
+        }
+
+        // petite baguette à bulles devant la bouche
+        if (blowing) {
+            QPointF ring(fx + facing * 13, my + 1);
+            p.setPen(QPen(QColor(120, 90, 200), 2, Qt::SolidLine, Qt::RoundCap));
+            p.drawLine(ring + QPointF(facing * -1, 5), ring + QPointF(facing * -5, 18));
+            p.setBrush(QColor(200, 230, 255, 70));
+            p.drawEllipse(ring, 5, 5);
+            p.setPen(QPen(cDark, 2));
+            p.setBrush(cBody);
+            p.drawEllipse(ring + QPointF(facing * -5, 19), 4.5, 4.5);  // la main
+        }
+
+        // cookie croqué petit à petit
+        if (eating) {
+            const int bites = std::min(4, int(at / 30));
+            const QPointF c(fx + facing * 10, my + 5);
+            if (bites < 4) {
+                QPainterPath ck;
+                ck.addEllipse(c, 10, 10);
+                for (int j = 0; j < bites; ++j) {
+                    QPainterPath b;
+                    b.addEllipse(c + QPointF(-facing * (10 - j * 5.5), (j % 2) ? -4 : 3), 6, 6);
+                    ck = ck.subtracted(b);
+                }
+                p.setPen(QPen(QColor(150, 95, 40), 1.5));
+                p.setBrush(QColor(215, 160, 85));
+                p.drawPath(ck);
+                p.setPen(Qt::NoPen);
+                p.setBrush(QColor(80, 45, 25));
+                const double chips[5][2] = {{-4, -4}, {3, -5}, {5, 2}, {-2, 4}, {-6, 1}};
+                for (auto &ch : chips) {
+                    QPointF q = c + QPointF(ch[0] * facing, ch[1]);
+                    if (ck.contains(q)) p.drawEllipse(q, 1.6, 1.4);
+                }
+            }
+            p.setPen(QPen(cDark, 2));
+            p.setBrush(cBody);
+            p.drawEllipse(c + QPointF(facing * 6, 9), 4.5, 4.5);  // la main
+            // miettes après chaque bouchée
+            p.setPen(Qt::NoPen);
+            p.setBrush(QColor(190, 135, 70));
+            for (int j = 1; j <= bites; ++j) {
+                double age = at - j * 30;
+                if (age < 0 || age > 24) continue;
+                for (int m = 0; m < 3; ++m)
+                    p.drawEllipse(QPointF(c.x() - facing * (6 - m * 4), c.y() + age * 1.6 + m * 3), 1.2, 1.2);
+            }
+        }
+
         // livre ouvert tenu devant lui
         if (reading) {
             const double bkW = 44, bkH = 26, byy = my + 6;
@@ -2409,6 +2916,7 @@ private:
             }
             drawFootball(p, QPointF(bx, by), 7, (x + wy) / 7.0 * 180 / M_PI + (dancing ? at * 8 : 0));
         }
+        if (costume) drawCostumeFace(p, fx, ey, my, body);
         if (neck) drawNeck(p, body, cx);
         if (glasses) drawGlasses(p, fx, ey, (dragged || rolling) ? 8.5 : 7.5);
         if (hat) {
@@ -2419,7 +2927,119 @@ private:
             p.drawLine(QPointF(cx, ht + 2), QPointF(hx, ht - 9));
             drawStar(p, hx, ht - 11, 6 + std::sin(t * 0.2) * 1.0, starSpin, cDark, cLight);
         }
+        if (costume == COS_ASTRO) drawAstroHelmet(p, body);
+        // mains devant les yeux, puis « coucou ! »
+        if (peeking && at < 52) {
+            double kk = std::clamp(at / 8.0, 0.0, 1.0);    // montée des mains
+            double op = std::clamp((at - 42) / 10.0, 0.0, 1.0);  // ouverture
+            p.setPen(QPen(cDark, 2));
+            p.setBrush(cBody);
+            for (double ex : eyes) {
+                double sgn = ex < 0 ? -1 : 1;
+                QPointF h(fx + ex + sgn * op * 16, ey + (1 - kk) * 22 + op * 6);
+                p.drawEllipse(h, 7.5, 7);
+            }
+        }
+
+        // lunette astronomique sur son trépied
+        if (stargazing) {
+            const QPointF e(fx + facing * 15, ey - 1);
+            const QPointF dir(facing * std::cos(35 * M_PI / 180), -std::sin(35 * M_PI / 180));
+            const QPointF nrm(-dir.y(), dir.x());
+            const QPointF piv = e + dir * 18;
+            p.setPen(QPen(QColor(90, 70, 50), 2.2, Qt::SolidLine, Qt::RoundCap));
+            p.drawLine(piv, QPointF(piv.x() - 11, base));
+            p.drawLine(piv, QPointF(piv.x() + 11, base));
+            p.drawLine(piv, QPointF(piv.x() + facing * 2, base + 1));
+            QPolygonF tube;
+            tube << e + nrm * 3.5 << e + dir * 50 + nrm * 6 << e + dir * 50 - nrm * 6 << e - nrm * 3.5;
+            p.setPen(QPen(QColor(30, 35, 55), 1.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+            p.setBrush(QColor(60, 75, 110));
+            p.drawPolygon(tube);
+            p.setPen(QPen(QColor(205, 165, 70), 2.5));
+            for (double d : {6.0, 30.0}) {
+                double w = 3.5 + d / 50 * 2.5;
+                p.drawLine(e + dir * d + nrm * w, e + dir * d - nrm * w);
+            }
+            // étoiles qui scintillent au bout de la lunette
+            const QPointF far = e + dir * 58;
+            p.setPen(QPen(QColor(250, 210, 60), 1.5, Qt::SolidLine, Qt::RoundCap));
+            for (int i = 0; i < 5; ++i) {
+                QPointF st = far + QPointF(facing * (4 + i * 9), -(4 + (i * 13) % 26));
+                double r = 1.5 + 2.5 * std::abs(std::sin(at * 0.09 + i * 1.3));
+                p.drawLine(st - QPointF(r, 0), st + QPointF(r, 0));
+                p.drawLine(st - QPointF(0, r), st + QPointF(0, r));
+            }
+        }
         p.restore();
+
+        // bulles de pensée, puis l'idée !
+        if (thinking) {
+            const QPointF c(cx + facing * 42, body.top() - 38);
+            p.setPen(QPen(QColor(120, 120, 130), 1.5));
+            p.setBrush(QColor(255, 255, 255, 235));
+            if (at > 8) p.drawEllipse(QPointF(cx + facing * 18, body.top() - 6), 2.5, 2.5);
+            if (at > 16) p.drawEllipse(QPointF(cx + facing * 27, body.top() - 17), 3.8, 3.8);
+            if (at > 24) {
+                QPainterPath cloud;
+                const double bl[5][3] = {{-13, 2, 10}, {0, -5, 12}, {13, 1, 10}, {0, 7, 10}, {-5, 0, 10}};
+                for (auto &b : bl) {
+                    QPainterPath e;
+                    e.addEllipse(c + QPointF(b[0], b[1]), b[2], b[2] * 0.85);
+                    cloud = cloud.united(e);
+                }
+                p.drawPath(cloud);
+                if (at < 120) {
+                    zFont.setPointSizeF(12);
+                    p.setFont(zFont);
+                    p.setPen(INK);
+                    const char *q[3] = {"?", "...", "??"};
+                    p.drawText(QRectF(c.x() - 15, c.y() - 11, 30, 20), Qt::AlignCenter, q[int(at / 30) % 3]);
+                } else {  // ampoule allumée
+                    double glow = 0.75 + 0.25 * std::sin(at * 0.3);
+                    p.setPen(QPen(QColor(240, 180, 30, int(220 * glow)), 1.5, Qt::SolidLine, Qt::RoundCap));
+                    for (int i = 0; i < 6; ++i) {
+                        double a = -M_PI / 2 + (i - 2.5) * 0.5;
+                        p.drawLine(c + QPointF(std::cos(a) * 9, std::sin(a) * 9 - 2),
+                                   c + QPointF(std::cos(a) * 13, std::sin(a) * 13 - 2));
+                    }
+                    p.setPen(QPen(QColor(200, 150, 20), 1.2));
+                    p.setBrush(QColor(255, 230, 80));
+                    p.drawEllipse(c + QPointF(0, -3), 6, 6);
+                    p.setBrush(QColor(150, 150, 160));
+                    p.setPen(Qt::NoPen);
+                    p.drawRect(QRectF(c.x() - 3, c.y() + 2.5, 6, 4));
+                }
+            }
+        }
+
+        // bulles de savon qui s'envolent et éclatent
+        if (blowing) {
+            const double ox = cx + facing * 18, oy = body.top() + bh * 0.45 + 11;
+            for (int i = 0; i < 14; ++i) {
+                double age = at - i * 13;
+                if (age < 0 || age > 95) continue;
+                double r = 3 + std::fmod(i * 2.7, 4.0);
+                double bx = ox + facing * (8 + age * 0.55) + std::sin(age * 0.07 + i) * 7;
+                double by = oy - age * 0.8;
+                if (age > 85) {  // pop !
+                    double k = (age - 85) / 10.0;
+                    p.setPen(QPen(QColor(150, 200, 255, int(200 * (1 - k))), 1.2, Qt::SolidLine, Qt::RoundCap));
+                    for (int j = 0; j < 6; ++j) {
+                        double a = j * M_PI / 3;
+                        p.drawLine(QPointF(bx + std::cos(a) * r, by + std::sin(a) * r),
+                                   QPointF(bx + std::cos(a) * (r + 3 * k + 1), by + std::sin(a) * (r + 3 * k + 1)));
+                    }
+                    continue;
+                }
+                p.setPen(QPen(QColor::fromHsv((i * 53 + int(age * 3)) % 360, 110, 250, 210), 1.3));
+                p.setBrush(QColor(220, 240, 255, 45));
+                p.drawEllipse(QPointF(bx, by), r, r);
+                p.setPen(Qt::NoPen);
+                p.setBrush(QColor(255, 255, 255, 190));
+                p.drawEllipse(QPointF(bx - r * 0.35, by - r * 0.35), r * 0.25, r * 0.18);
+            }
+        }
 
         // Zzz
         if (sleeping) {
@@ -2954,8 +3574,297 @@ private:
         }
     }
 
+    // --- costumes : derrière le corps (cape, sac à dos), sur le corps (masque, motif), sur le visage
+    void drawCape(QPainter &p, const QRectF &body, double cx, double base, bool walking, const QColor &out,
+                  const QColor &in, bool scalloped) {
+        const double sway = std::sin(t * 0.12) * 3 + (walking ? -facing * 7 : 0);
+        const double l = body.left() + 8, r = body.right() - 8, y0 = body.top() + 12, yb = base - 3;
+        QPainterPath cape;
+        cape.moveTo(l, y0);
+        cape.lineTo(r, y0);
+        cape.quadTo(r + 10, (y0 + yb) / 2, r + 14 + sway, yb);
+        if (scalloped) {  // bord découpé en ailes de chauve-souris
+            const double w = (r + 14 + sway) - (l - 14 + sway);
+            for (int i = 4; i > 0; --i) {
+                const double x1 = l - 14 + sway + w * (i - 1) / 4.0, xm = l - 14 + sway + w * (i - 0.5) / 4.0;
+                cape.quadTo(xm, yb - 9, x1, yb);
+            }
+        } else {
+            cape.quadTo(cx + sway, yb + 5 + std::sin(t * 0.2) * 2, l - 14 + sway, yb);
+        }
+        cape.quadTo(l - 10, (y0 + yb) / 2, l, y0);
+        p.setPen(QPen(out.darker(140), 2, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        p.setBrush(out);
+        p.drawPath(cape);
+        // doublure visible au milieu
+        p.setPen(Qt::NoPen);
+        p.setBrush(in);
+        p.drawRect(QRectF(cx - 14, y0, 28, (yb - y0) * 0.75));
+    }
+
+    void drawCostumeBack(QPainter &p, const QRectF &body, double cx, double base, bool walking) {
+        switch (costume) {
+            case COS_SUPER: drawCape(p, body, cx, base, walking, QColor(215, 40, 50), QColor(170, 25, 35), false); break;
+            case COS_NUIT: drawCape(p, body, cx, base, walking, QColor(45, 45, 58), QColor(30, 30, 40), true); break;
+            case COS_VAMPIRE: {
+                drawCape(p, body, cx, base, walking, QColor(25, 25, 30), QColor(160, 20, 35), false);
+                // grand col dressé derrière la tête
+                p.setPen(QPen(QColor(15, 15, 20), 2, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+                p.setBrush(QColor(160, 20, 35));
+                for (int sgn : {-1, 1}) {
+                    QPolygonF col;
+                    col << QPointF(cx + sgn * (body.width() / 2 - 4), body.top() + 40)
+                        << QPointF(cx + sgn * (body.width() / 2 + 9), body.top() + 6)
+                        << QPointF(cx + sgn * (body.width() / 2 - 2), body.top() + 2)
+                        << QPointF(cx + sgn * (body.width() / 2 - 12), body.top() + 18);
+                    p.drawPolygon(col);
+                }
+                break;
+            }
+            case COS_ASTRO: {  // sac à dos d'oxygène
+                const double bx = cx - facing * (body.width() / 2 + 2);
+                p.setPen(QPen(QColor(120, 125, 135), 2));
+                p.setBrush(QColor(225, 228, 235));
+                p.drawRoundedRect(QRectF(bx - 9, body.top() + 10, 18, body.height() - 6), 5, 5);
+                p.setBrush(QColor(230, 120, 40));
+                p.drawEllipse(QPointF(bx, body.top() + 18), 3, 3);
+                break;
+            }
+            case COS_NINJA: {  // les pans du bandeau flottent derrière
+                const double bx = cx - facing * (body.width() / 2 - 4), by = body.top() + 14;
+                const double fl = std::sin(t * 0.2) * 3 + (walking ? 4 : 0);
+                p.setPen(QPen(QColor(150, 20, 30), 4, Qt::SolidLine, Qt::RoundCap));
+                p.drawLine(QPointF(bx, by), QPointF(bx - facing * 18, by + 6 + fl));
+                p.drawLine(QPointF(bx, by), QPointF(bx - facing * 14, by + 14 - fl));
+                break;
+            }
+            default: break;
+        }
+    }
+
+    void drawCostumeBody(QPainter &p, const QPainterPath &path, const QRectF &body, double cx, double fx, double ey,
+                         const QColor &cDark) {
+        p.save();
+        p.setClipPath(path, Qt::IntersectClip);
+        const double eyes[2] = {-11, 11};
+        auto eyeHoles = [&](const QColor &c) {  // fond clair sous les yeux (sinon on ne les voit plus)
+            p.setPen(Qt::NoPen);
+            p.setBrush(c);
+            for (double ex : eyes) p.drawEllipse(QPointF(fx + ex, ey), 7.5, 8.5);
+        };
+        switch (costume) {
+            case COS_SUPER: {  // loup sur les yeux
+                QPainterPath mask;
+                mask.addRoundedRect(QRectF(fx - 25, ey - 9, 50, 17), 8, 8);
+                p.setPen(Qt::NoPen);
+                p.setBrush(QColor(30, 60, 150));
+                p.drawPath(mask);
+                eyeHoles(QColor(255, 255, 255));
+                break;
+            }
+            case COS_TOILE: {  // fils de toile qui partent du visage
+                p.setPen(QPen(cDark.darker(150), 1.1));
+                p.setBrush(Qt::NoBrush);
+                const QPointF c(fx, ey + 4);
+                for (int i = 0; i < 12; ++i) {
+                    const double a = i * M_PI / 6;
+                    p.drawLine(c, c + QPointF(std::cos(a), std::sin(a)) * 80);
+                }
+                for (int ring = 1; ring <= 6; ++ring) {
+                    QPolygonF poly;
+                    for (int i = 0; i <= 12; ++i) {
+                        const double a = i * M_PI / 6;
+                        const double rr = ring * 9 * (i % 2 ? 0.92 : 1.0);
+                        poly << c + QPointF(std::cos(a), std::sin(a)) * rr;
+                    }
+                    p.drawPolyline(poly);
+                }
+                eyeHoles(QColor(255, 255, 255, 235));
+                break;
+            }
+            case COS_NUIT: {  // cagoule sombre sur le haut de la tête
+                p.setPen(Qt::NoPen);
+                p.setBrush(QColor(45, 45, 58));
+                p.drawRect(QRectF(body.left() - 2, body.top() - 2, body.width() + 4, ey + 9 - body.top()));
+                eyeHoles(QColor(250, 250, 250));
+                break;
+            }
+            case COS_NINJA: {  // tout couvert de noir, sauf une fente pour les yeux
+                p.setPen(Qt::NoPen);
+                p.setBrush(QColor(35, 35, 42));
+                p.drawRect(body.adjusted(-2, -2, 2, 2));
+                p.setBrush(QColor(235, 200, 170));
+                p.drawRoundedRect(QRectF(body.left() - 2, ey - 8, body.width() + 4, 16), 6, 6);
+                p.setBrush(QColor(150, 20, 30));  // bandeau
+                p.drawRect(QRectF(body.left() - 2, body.top() + 9, body.width() + 4, 6));
+                break;
+            }
+            case COS_PIRATE: {  // bandana rouge à pois
+                p.setPen(Qt::NoPen);
+                p.setBrush(QColor(200, 35, 40));
+                p.drawRect(QRectF(body.left() - 2, body.top() - 2, body.width() + 4, 15));
+                p.setBrush(QColor(255, 255, 255, 220));
+                for (int i = 0; i < 6; ++i) p.drawEllipse(QPointF(body.left() + 6 + i * 11, body.top() + 4 + (i % 2) * 4), 1.6, 1.6);
+                break;
+            }
+            default: break;
+        }
+        p.restore();
+        // emblème sur le ventre
+        if (costume == COS_SUPER || costume == COS_TOILE) {
+            const QPointF e(cx, body.bottom() - 9);
+            if (costume == COS_SUPER) {  // éclair dans un rond jaune
+                p.setPen(QPen(QColor(200, 150, 0), 1.5));
+                p.setBrush(QColor(255, 210, 40));
+                p.drawEllipse(e, 7.5, 7.5);
+                QPolygonF bolt;
+                bolt << e + QPointF(1.5, -5.5) << e + QPointF(-3, 0.5) << e + QPointF(0, 0.5) << e + QPointF(-1.5, 5.5)
+                     << e + QPointF(3, -0.5) << e + QPointF(0, -0.5);
+                p.setPen(Qt::NoPen);
+                p.setBrush(QColor(215, 40, 50));
+                p.drawPolygon(bolt);
+            } else {  // petite araignée
+                p.setPen(QPen(INK, 1.2, Qt::SolidLine, Qt::RoundCap));
+                for (int sgn : {-1, 1})
+                    for (int i = 0; i < 4; ++i) {
+                        const double yy = -2.5 + i * 1.7;
+                        p.drawLine(e + QPointF(sgn * 1.5, yy), e + QPointF(sgn * 6, yy - 2 + i * 1.3));
+                    }
+                p.setPen(Qt::NoPen);
+                p.setBrush(INK);
+                p.drawEllipse(e + QPointF(0, -2), 2, 2);
+                p.drawEllipse(e + QPointF(0, 2), 2.6, 3.2);
+            }
+        }
+        if (costume == COS_NUIT) {  // oreilles pointues de la cagoule
+            p.setPen(QPen(QColor(25, 25, 32), 2, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+            p.setBrush(QColor(45, 45, 58));
+            for (int sgn : {-1, 1}) {
+                QPolygonF ear;
+                ear << QPointF(cx + sgn * 12, body.top() + 3) << QPointF(cx + sgn * 20, body.top() - 13)
+                    << QPointF(cx + sgn * 25, body.top() + 4);
+                p.drawPolygon(ear);
+            }
+        }
+    }
+
+    void drawCostumeFace(QPainter &p, double fx, double ey, double my, const QRectF &body) {
+        if (costume == COS_VAMPIRE) {  // petites canines
+            p.setPen(QPen(QColor(120, 120, 120), 0.8));
+            p.setBrush(Qt::white);
+            for (int sgn : {-1, 1}) {
+                QPolygonF fang;
+                fang << QPointF(fx + sgn * 3.5 - 1.6, my + 1) << QPointF(fx + sgn * 3.5 + 1.6, my + 1)
+                     << QPointF(fx + sgn * 3.5, my + 5);
+                p.drawPolygon(fang);
+            }
+        } else if (costume == COS_PIRATE) {  // bandeau sur l'œil de devant
+            const double ex = fx + facing * 11;
+            p.setPen(QPen(INK, 1.6));
+            p.drawLine(QPointF(body.left() + 2, ey - 10), QPointF(body.right() - 2, ey - 4));
+            p.setPen(Qt::NoPen);
+            p.setBrush(INK);
+            p.drawEllipse(QPointF(ex, ey), 7, 6.5);
+        }
+    }
+
+    void drawAstroHelmet(QPainter &p, const QRectF &body) {
+        const QPointF c = body.center() - QPointF(0, 4);
+        const double r = std::max(body.width(), body.height()) / 2 + 13;
+        QRadialGradient g(c - QPointF(r * 0.4, r * 0.4), r * 1.6);
+        g.setColorAt(0, QColor(255, 255, 255, 70));
+        g.setColorAt(1, QColor(170, 210, 255, 35));
+        p.setPen(QPen(QColor(190, 205, 225, 220), 2.5));
+        p.setBrush(g);
+        p.drawEllipse(c, r, r * 0.92);
+        p.setPen(QPen(QColor(255, 255, 255, 200), 2.5, Qt::SolidLine, Qt::RoundCap));
+        p.setBrush(Qt::NoBrush);
+        p.drawArc(QRectF(c.x() - r + 7, c.y() - r * 0.92 + 7, (r - 7) * 2, (r * 0.92 - 7) * 2), 100 * 16, 50 * 16);
+        // col du scaphandre
+        p.setPen(QPen(QColor(120, 125, 135), 2));
+        p.setBrush(QColor(225, 228, 235));
+        p.drawRoundedRect(QRectF(c.x() - r * 0.75, c.y() + r * 0.92 - 7, r * 1.5, 9), 4, 4);
+    }
+
     void drawGlasses(QPainter &p, double fx, double ey, double r) {
         const double eyes[2] = {-11, 11};
+        if (glasses == 5) {  // en forme de cœur
+            p.setPen(QPen(QColor(200, 40, 100), 1.8));
+            p.setBrush(QColor(255, 110, 170, 150));
+            for (double ex : eyes) p.drawPath(heartPath(fx + ex, ey + 2, r * 1.25));
+            p.drawLine(QPointF(fx - 4, ey - 3), QPointF(fx + 4, ey - 3));
+            return;
+        }
+        if (glasses == 6) {  // étoiles dorées
+            for (double ex : eyes)
+                drawStar(p, fx + ex, ey, r * 1.45, 0, QColor(185, 135, 10), QColor(255, 215, 60, 170));
+            p.setPen(QPen(QColor(185, 135, 10), 1.8));
+            p.drawLine(QPointF(fx - 4, ey - 2), QPointF(fx + 4, ey - 2));
+            return;
+        }
+        if (glasses == 7) {  // aviateur : verres en goutte, monture dorée
+            QLinearGradient g(0, ey - 6, 0, ey + 8);
+            g.setColorAt(0, QColor(90, 60, 30, 230));
+            g.setColorAt(1, QColor(200, 150, 90, 200));
+            p.setPen(QPen(QColor(205, 165, 70), 1.6));
+            p.setBrush(g);
+            for (double ex : eyes) {
+                QPainterPath lens;
+                lens.moveTo(fx + ex - 8, ey - 5);
+                lens.lineTo(fx + ex + 8, ey - 5);
+                lens.cubicTo(fx + ex + 9, ey + 4, fx + ex + 3, ey + 8, fx + ex - 1, ey + 8);
+                lens.cubicTo(fx + ex - 6, ey + 8, fx + ex - 9, ey + 2, fx + ex - 8, ey - 5);
+                p.drawPath(lens);
+            }
+            p.setBrush(Qt::NoBrush);
+            p.drawLine(QPointF(fx - 3, ey - 5), QPointF(fx + 3, ey - 5));
+            p.drawLine(QPointF(fx - 3, ey - 2.5), QPointF(fx + 3, ey - 2.5));
+            return;
+        }
+        if (glasses == 8) {  // lunettes pixel, façon 8 bits
+            const double px = 2.6;
+            auto cell = [&](double cx0, double cy0, const QColor &c) {
+                p.fillRect(QRectF(cx0, cy0, px + 0.2, px + 0.2), c);
+            };
+            const double x0 = fx - 22, y0 = ey - 5;
+            for (int i = 0; i < 17; ++i) cell(x0 + i * px, y0, Qt::black);  // barre du haut
+            for (double ex : eyes) {
+                const double lx = fx + ex - 2.5 * px;
+                for (int row = 1; row <= 3; ++row)
+                    for (int col = row - 1; col < 5 - (row == 3 ? 1 : 0); ++col) cell(lx + col * px, y0 + row * px, Qt::black);
+                cell(lx + 1 * px, y0 + 1 * px, Qt::white);
+                cell(lx + 2 * px, y0 + 2 * px, Qt::white);
+            }
+            return;
+        }
+        if (glasses == 9) {  // masque de plongée et tuba
+            p.setPen(QPen(QColor(245, 140, 30), 3.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+            p.setBrush(QColor(140, 210, 255, 110));
+            p.drawRoundedRect(QRectF(fx - 22, ey - 9, 44, 18), 7, 7);
+            p.setPen(QPen(QColor(255, 255, 255, 170), 1.6, Qt::SolidLine, Qt::RoundCap));
+            p.drawLine(QPointF(fx - 17, ey - 5), QPointF(fx - 11, ey - 5));
+            const double tx = fx - facing * 26;
+            QPainterPath tuba;
+            tuba.moveTo(fx - facing * 6, ey + 12);
+            tuba.quadTo(tx, ey + 14, tx, ey);
+            tuba.lineTo(tx, ey - 28);
+            p.setPen(QPen(QColor(40, 160, 200), 4, Qt::SolidLine, Qt::RoundCap));
+            p.setBrush(Qt::NoBrush);
+            p.drawPath(tuba);
+            p.setPen(QPen(QColor(245, 140, 30), 4.5, Qt::SolidLine, Qt::RoundCap));
+            p.drawLine(QPointF(tx, ey - 28), QPointF(tx, ey - 24));
+            return;
+        }
+        if (glasses == 10) {  // grosse monture carrée, réparée au scotch
+            p.setPen(QPen(QColor(25, 25, 30), 3.2, Qt::SolidLine, Qt::SquareCap, Qt::MiterJoin));
+            p.setBrush(QColor(255, 255, 255, 50));
+            for (double ex : eyes) p.drawRect(QRectF(fx + ex - 8, ey - 6.5, 16, 13));
+            p.drawLine(QPointF(fx - 3, ey - 2), QPointF(fx + 3, ey - 2));
+            p.setPen(QPen(QColor(150, 150, 150), 0.8));
+            p.setBrush(QColor(250, 250, 245));
+            p.drawRect(QRectF(fx - 3, ey - 4.5, 6, 5));
+            return;
+        }
         if (glasses == 1) {  // rondes
             p.setPen(QPen(INK, 2));
             p.setBrush(QColor(255, 255, 255, 55));
@@ -3164,6 +4073,8 @@ private:
     double squash = 0;
     QString bubble;
     double bubbleUntil = 0;
+    double bubbleSince = 0;  // quand la bulle actuelle est apparue
+    QRectF bubbleScreen;     // où elle est dessinée (écran), pour que les autres l'évitent
     QPixmap bubblePix;
     QFont bubbleFont{"Sans", 9};
     QFont zFont{"Sans", 11};
@@ -3172,6 +4083,7 @@ private:
     QSettings settings{"compagnon", "compagnon"};
     int colorIndex = 0;
     int hat = 0, glasses = 0, neck = 0, item = 0;  // accessoires (0 = aucun)
+    int costume = 0;
     double spellStart = -1000;
     std::vector<QRect> lastInputZone;  // dernière zone cliquable envoyée à X11
     // virage en cours
@@ -3190,6 +4102,7 @@ private:
     int hicCount = -1;         // hoquet : nombre de « hic » déjà faits
     bool gumPopped = false;    // la bulle de chewing-gum a éclaté
     double butterflySeed = 0;  // trajectoire du papillon
+    int animStep = 0;          // étape de l'animation en cours (répétition, bouchée…)
     // il pousse la souris
     bool pushing = false;
     int pushFails = 0;
@@ -3204,6 +4117,8 @@ private:
     bool inConvo = false;
     QPointer<Compagnon> partner;     // avec qui il discute
     QPointer<Compagnon> meetTarget;  // vers qui il marche pour discuter
+    int meetTries = 0;
+    double shuffle = 0;  // petits pas de côté pour s'écarter d'un autre compagnon
 
     std::optional<QPointF> dragOffset;
     QPoint pressPos;

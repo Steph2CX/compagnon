@@ -39,6 +39,12 @@ un livre en tournant les pages.
 
 ![Jonglage, hoquet, chewing-gum, froid, papillon, lecture](docs/animations3.png)
 
+Il soulève des haltères en comptant ses répétitions, souffle des bulles de savon,
+croque un cookie, joue à « coucou caché », regarde les étoiles à la lunette et
+réfléchit jusqu'à ce qu'une ampoule s'allume (« Eurêka ! »).
+
+![Haltères, bulles de savon, cookie, coucou, étoiles, réflexion](docs/animations4.png)
+
 C'est aussi un petit savant : il récite des formules (« E = mc² ! Merci Albert. »,
 « e^(iπ) + 1 = 0 »), des chiffres sur la nature et des citations célèbres, surtout
 quand il lit. Ses doubles en discutent entre eux.
@@ -59,14 +65,21 @@ Clic droit → **Accessoires** :
 
 - **Chapeau** : haut-de-forme, casquette, bonnet de Noël, couronne, chapeau de fête,
   béret, casque hi-fi, chapeau de sorcier, chapeau de cowboy, casque de chantier.
-- **Lunettes** : rondes, de soleil, monocle, lunettes 3D.
+- **Lunettes** : rondes, de soleil, monocle, lunettes 3D, cœur, étoiles, aviateur,
+  pixel, masque de plongée avec tuba, lunettes d'intello.
 - **Autour du cou** : nœud papillon, écharpe, écharpe de foot, collier de fleurs,
   médaille d'or, cravate.
 - **Dans la patte** : baguette magique, canne, tasse de café, ballon de baudruche,
   parapluie, ballon de foot.
+- **Costume** : super-héros à cape, toile d'araignée, héros de la nuit, ninja,
+  astronaute, vampire, pirate. Des costumes originaux, inspirés des super-héros sans
+  copier ceux de personnages existants.
 
 Il commente son nouveau look, garde ses accessoires d'une session à l'autre, et chaque
-double reçoit les siens au hasard.
+double reçoit les siens au hasard. De temps en temps, il fait une pirouette pour changer
+de tenue tout seul.
+
+![Costumes et lunettes](docs/costumes.png)
 
 ![Les accessoires](docs/accessoires.png)
 
@@ -91,8 +104,14 @@ s'applique à tous les doubles et est gardé d'une session à l'autre.
 Menu **« Fais un double ! »** (et de temps en temps, il se dédouble tout seul) : un
 nouveau compagnon d'une autre couleur est éjecté à côté de lui. Les doubles se
 cherchent, discutent ensemble, puis dansent, se font un câlin ou sautent de joie. Ils
-réagissent aussi quand tu en lances un. Il se dédouble tout seul jusqu'à 5 compagnons,
+réagissent aussi quand tu en lances un. Il se dédouble tout seul jusqu'à 6 compagnons,
 et tu peux en créer jusqu'à 8 avec le menu.
+
+Ils ne se marchent pas dessus : pour discuter, ils se placent côte à côte, et s'ils se
+retrouvent l'un sur l'autre, ils s'écartent à petits pas. Leurs bulles ne se recouvrent
+pas non plus : la plus récente se décale à côté ou au-dessus de l'autre, et chaque bulle
+reste affichée le temps de la lire. Seul le compagnon principal a une icône dans la
+barre des tâches.
 
 Elle est écrite en C++ avec Qt 6 et consomme environ 1 % d'un cœur de CPU (par compagnon) :
 elle ralentit sa cadence quand elle ne fait rien. Sa fenêtre ne bloque pas les clics :
