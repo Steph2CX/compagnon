@@ -8,7 +8,7 @@ Une petite boule orange qui se balade sur ton bureau Linux.
 - Elle s'arrête, saute, fait la sieste et te parle de temps en temps.
 - **Clic gauche** : elle te dit quelque chose.
 - **Glisser-déposer** : attrape-la et lance-la, elle rebondit !
-- **Clic droit** : menu (animations, couleur, doubles, dodo, grimper, suivre la souris…).
+- **Clic droit** : menu (animations, accessoires, couleur, taille, doubles, dodo, grimper…).
 
 ### Animations
 
@@ -26,6 +26,15 @@ au sol pendant la marche, se lèvent l'un après l'autre et se replient en vol.
 
 Orange, bleu, vert, violet, rose, jaune, menthe, gris… ou **arc-en-ciel**, qui change
 doucement de teinte. La couleur choisie est gardée d'une session à l'autre.
+
+### Accessoires
+
+Clic droit → **Accessoires** : un chapeau (haut-de-forme, casquette, bonnet de Noël,
+couronne, chapeau de fête, béret), des lunettes (rondes ou de soleil) et quelque chose
+autour du cou (nœud papillon ou écharpe). Il commente son nouveau look, garde ses
+accessoires d'une session à l'autre, et chaque double reçoit les siens au hasard.
+
+![Les accessoires](docs/accessoires.png)
 
 ### Taille
 

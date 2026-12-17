@@ -40,9 +40,9 @@
 namespace {
 
 // Taille de la fenêtre selon l'endroit où il se trouve (perso + place pour la bulle).
-constexpr int W = 220, H = 175;    // au sol
-constexpr int HC = 190;            // au plafond (largeur W)
-constexpr int WW = 280, HW = 160;  // sur un mur
+constexpr int W = 220, H = 200;    // au sol
+constexpr int HC = 215;            // au plafond (largeur W)
+constexpr int WW = 310, HW = 160;  // sur un mur
 constexpr double FEET = 12;        // marge entre les pieds et le bord de l'écran
 constexpr double CENTER_UP = 40;   // centre du corps, au-dessus des pieds
 // Taille du perso (1 = normale). La fenêtre garde sa taille pour la bulle,
@@ -78,6 +78,24 @@ const Palette PALETTES[] = {
 };
 constexpr int N_PALETTES = int(sizeof(PALETTES) / sizeof(PALETTES[0]));
 constexpr int RAINBOW = N_PALETTES;  // index spécial : couleur qui change en continu
+
+// ------------------------------------------------------------- accessoires
+const char *const HATS[] = {"Aucun", "Haut-de-forme", "Casquette", "Bonnet de Noël",
+                            "Couronne", "Chapeau de fête", "Béret"};
+// hauteur du haut du chapeau par rapport au haut du corps (l'antenne sort au-dessus)
+const double HAT_TOP[] = {0, -23, -11, -21, -16, -37, -14};
+const char *const GLASSES[] = {"Aucunes", "Lunettes rondes", "Lunettes de soleil"};
+const char *const NECKS[] = {"Rien", "Nœud papillon", "Écharpe"};
+constexpr int N_HATS = 7, N_GLASSES = 3, N_NECKS = 3;
+const QStringList PHRASES_CHAPEAU[N_HATS] = {
+    {},
+    {"Je suis très distingué.", "Un peu de classe, que diable !", "Haut-de-forme et haute estime."},
+    {"Yo !", "Casquette vissée, prêt à coder.", "Trop stylé, non ?"},
+    {"Ho ho ho !", "Tu as été sage cette année ?", "Joyeux Noël !"},
+    {"Inclinez-vous devant le roi !", "Je suis le roi du bureau.", "Ma couronne brille, hein ?"},
+    {"C'est la fête !", "Youpi, des cotillons !", "On fête quoi aujourd'hui ?"},
+    {"Bonjour, une baguette ?", "Très chic, ce béret.", "Oh là là, c'est artistique !"},
+};
 
 const QColor INK("#2B1D17");
 const QColor HEART("#E8455F");
@@ -262,6 +280,9 @@ public:
             colorIndex = std::clamp(settings.value("couleur", 0).toInt(), 0, RAINBOW);
             climbEnabled = settings.value("contour", true).toBool();
             SCALE = std::clamp(settings.value("taille", 1 / 1.5).toDouble(), 0.3, 1.0);
+            hat = std::clamp(settings.value("chapeau", 0).toInt(), 0, N_HATS - 1);
+            glasses = std::clamp(settings.value("lunettes", 0).toInt(), 0, N_GLASSES - 1);
+            neck = std::clamp(settings.value("cou", 0).toInt(), 0, N_NECKS - 1);
             x = geo.x() + randint(0, std::max(1, geo.width() - W));
             y = ground();
         } else {
@@ -269,6 +290,10 @@ public:
             do colorIndex = randint(0, N_PALETTES - 1);
             while (colorIndex == from->colorIndex && N_PALETTES > 1);
             climbEnabled = from->climbEnabled;
+            // chaque double a ses propres accessoires, au hasard
+            hat = random01() < 0.6 ? randint(1, N_HATS - 1) : 0;
+            glasses = random01() < 0.3 ? randint(1, N_GLASSES - 1) : 0;
+            neck = random01() < 0.3 ? randint(1, N_NECKS - 1) : 0;
             x = from->x;
             y = from->y - 1;
             int dir = (right() - x > x - left()) ? 1 : -1;
@@ -524,6 +549,25 @@ private:
     }
 
     // Change la taille de tous les compagnons (réglage commun).
+    // slot 0 = chapeau, 1 = lunettes, 2 = cou
+    void setAccessory(int slot, int value, bool talk = true) {
+        int &v = slot == 0 ? hat : slot == 1 ? glasses : neck;
+        v = value;
+        if (isMain) settings.setValue(slot == 0 ? "chapeau" : slot == 1 ? "lunettes" : "cou", value);
+        squash = 0.35;
+        if (!bubble.isEmpty()) layoutBubble();
+        if (talk) {
+            if (value == 0)
+                say("Je l'enlève, ça grattait un peu.", 2);
+            else if (slot == 0 && !PHRASES_CHAPEAU[value].isEmpty())
+                say(choice(PHRASES_CHAPEAU[value]), 2.5);
+            else
+                say(slot == 1 ? (value == 2 ? "Trop cool avec mes lunettes de soleil." : "Je vois tout, maintenant !")
+                              : "Tu aimes mon nouveau look ?", 2.5);
+        }
+        update();
+    }
+
     void setScale(double s) {
         SCALE = s;
         settings.setValue("taille", s);
@@ -614,7 +658,7 @@ private:
                 lookAround();
             } else {
                 setState(State::Idle, 3);
-                say(choice(PHRASES));
+                say(hat && random01() < 0.25 ? choice(PHRASES_CHAPEAU[hat]) : choice(PHRASES));
             }
         } else {
             const QStringList &ici = surface == Surface::Ceiling ? PHRASES_PLAFOND : PHRASES_MUR;
@@ -894,6 +938,26 @@ private:
             colActions.push_back(ca);
         }
 
+        QMenu *acc = m.addMenu("Accessoires");
+        std::vector<std::pair<QAction *, std::pair<int, int>>> accActions;  // action -> (emplacement, choix)
+        auto addSlot = [&](const char *title, const char *const *names, int n, int current, int slot) {
+            QMenu *sm = acc->addMenu(title);
+            auto *g = new QActionGroup(sm);
+            for (int i = 0; i < n; ++i) {
+                QAction *aa = sm->addAction(names[i]);
+                aa->setCheckable(true);
+                aa->setChecked(i == current);
+                g->addAction(aa);
+                accActions.push_back({aa, {slot, i}});
+            }
+        };
+        addSlot("Chapeau", HATS, N_HATS, hat, 0);
+        addSlot("Lunettes", GLASSES, N_GLASSES, glasses, 1);
+        addSlot("Autour du cou", NECKS, N_NECKS, neck, 2);
+        acc->addSeparator();
+        QAction *aRandAcc = acc->addAction("Au hasard !");
+        QAction *aNoAcc = acc->addAction("Tout enlever");
+
         QMenu *sizeMenu = m.addMenu("Taille");
         auto *sizeGroup = new QActionGroup(sizeMenu);
         std::vector<QAction *> sizeActions;
@@ -922,6 +986,20 @@ private:
             if (a == colActions[i]) return setColor(i);
         for (size_t i = 0; i < sizeActions.size(); ++i)
             if (a == sizeActions[i]) return setScale(TAILLES[i].scale);
+        for (auto &[act, v] : accActions)
+            if (a == act) return setAccessory(v.first, v.second);
+        if (a == aRandAcc) {
+            setAccessory(0, randint(1, N_HATS - 1), false);
+            setAccessory(1, random01() < 0.5 ? randint(1, N_GLASSES - 1) : 0, false);
+            setAccessory(2, random01() < 0.5 ? randint(1, N_NECKS - 1) : 0, false);
+            say("Alors, j'ai du style ?", 2.5);
+            return;
+        }
+        if (a == aNoAcc) {
+            for (int sl = 0; sl < 3; ++sl) setAccessory(sl, 0, false);
+            say("Tout nu, comme au premier jour !", 2.5);
+            return;
+        }
         if (a == aTalk) {
             say(choice(PHRASES));
         } else if (a == aHug) {
@@ -1199,9 +1277,12 @@ private:
         double top = body.top();
         double wig = std::sin(t * (dancing ? 0.4 : 0.15)) * (sleeping ? 1 : dancing ? 10 : 6);
         double sx = cx + wig * 0.5 + facing * 4, sy = top - 14;
-        p.setPen(QPen(cDark, 3, Qt::SolidLine, Qt::RoundCap));
-        p.drawLine(QPointF(cx + facing * 4, top + 4), QPointF(sx, sy));
-        drawStar(p, sx, sy - 2, 7 + std::sin(t * 0.2) * 1.2, t * (dancing || loved ? 0.15 : 0.04), cDark, cLight);
+        const double starSpin = t * (dancing || loved ? 0.15 : 0.04);
+        if (hat == 0) {
+            p.setPen(QPen(cDark, 3, Qt::SolidLine, Qt::RoundCap));
+            p.drawLine(QPointF(cx + facing * 4, top + 4), QPointF(sx, sy));
+            drawStar(p, sx, sy - 2, 7 + std::sin(t * 0.2) * 1.2, starSpin, cDark, cLight);
+        }
 
         // corps
         QPainterPath path;
@@ -1293,6 +1374,18 @@ private:
             mouth.quadTo(fx, my + 5, fx + 5, my);
             p.drawPath(mouth);
         }
+
+        // accessoires
+        if (neck) drawNeck(p, body, cx);
+        if (glasses) drawGlasses(p, fx, ey, (dragged || rolling) ? 8.5 : 7.5);
+        if (hat) {
+            drawHat(p, top, cx);
+            double ht = top + HAT_TOP[hat];
+            double hx = cx + wig * 0.35;
+            p.setPen(QPen(cDark, 2.5, Qt::SolidLine, Qt::RoundCap));
+            p.drawLine(QPointF(cx, ht + 2), QPointF(hx, ht - 9));
+            drawStar(p, hx, ht - 11, 6 + std::sin(t * 0.2) * 1.0, starSpin, cDark, cLight);
+        }
         p.restore();
 
         // Zzz
@@ -1378,6 +1471,178 @@ private:
         p.drawEllipse(QRectF(pawRect.left() + 2.5, pawRect.top() + 1, 4.5, 2));
     }
 
+    // Retourne le dessin horizontalement autour de cx s'il regarde à gauche
+    // (les accessoires sont dessinés pour un perso qui regarde à droite).
+    void mirrorIfLeft(QPainter &p, double cx) const {
+        if (facing < 0) {
+            p.translate(cx, 0);
+            p.scale(-1, 1);
+            p.translate(-cx, 0);
+        }
+    }
+
+    void drawHat(QPainter &p, double top, double cx) {
+        p.save();
+        mirrorIfLeft(p, cx);
+        const QPen line(INK, 2, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
+        switch (hat) {
+            case 1: {  // haut-de-forme
+                const QColor felt("#2B2B30");
+                double b = top + 3;
+                p.setPen(line);
+                p.setBrush(felt);
+                p.drawRoundedRect(QRectF(cx - 16, b - 26, 32, 27), 3, 3);
+                p.setPen(Qt::NoPen);
+                p.setBrush(QColor("#C0392B"));
+                p.drawRect(QRectF(cx - 15, b - 9, 30, 5));
+                p.setBrush(QColor(255, 255, 255, 40));
+                p.drawRect(QRectF(cx - 12, b - 24, 4, 14));
+                p.setPen(line);
+                p.setBrush(felt);
+                p.drawEllipse(QRectF(cx - 27, b - 4, 54, 8));
+                break;
+            }
+            case 2: {  // casquette
+                const QColor red("#D64541");
+                p.setPen(line);
+                p.setBrush(red.darker(115));
+                p.drawEllipse(QRectF(cx + 8, top + 2, 34, 9));  // visière, vers l'avant
+                QPainterPath dome;
+                dome.moveTo(cx - 26, top + 8);
+                dome.cubicTo(cx - 26, top - 15, cx + 26, top - 15, cx + 26, top + 8);
+                dome.closeSubpath();
+                p.setBrush(red);
+                p.drawPath(dome);
+                p.setPen(QPen(red.darker(140), 1.5));
+                p.drawLine(QPointF(cx, top - 9), QPointF(cx + 3, top + 7));
+                p.setPen(line);
+                p.setBrush(red.darker(115));
+                p.drawEllipse(QPointF(cx, top - 9), 3, 2.5);
+                break;
+            }
+            case 3: {  // bonnet de Noël, la pointe retombe derrière
+                QPointF tip(cx - 26, top - 12);
+                QPainterPath cone;
+                cone.moveTo(cx - 25, top + 4);
+                cone.quadTo(cx - 8, top - 34, tip.x(), tip.y());
+                cone.quadTo(cx + 6, top - 30, cx + 25, top + 4);
+                cone.closeSubpath();
+                p.setPen(line);
+                p.setBrush(QColor("#D93636"));
+                p.drawPath(cone);
+                p.setBrush(QColor("#FAFAFA"));
+                p.drawRoundedRect(QRectF(cx - 28, top - 3, 56, 11), 5.5, 5.5);
+                p.drawEllipse(tip, 6, 6);
+                break;
+            }
+            case 4: {  // couronne
+                QPolygonF c;
+                c << QPointF(cx - 20, top + 6) << QPointF(cx - 21, top - 12) << QPointF(cx - 10, top - 2)
+                  << QPointF(cx, top - 16) << QPointF(cx + 10, top - 2) << QPointF(cx + 21, top - 12)
+                  << QPointF(cx + 20, top + 6);
+                p.setPen(QPen(QColor("#9A6F0B"), 2, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+                p.setBrush(QColor("#F2C14E"));
+                p.drawPolygon(c);
+                p.setPen(Qt::NoPen);
+                p.setBrush(QColor(255, 255, 255, 90));
+                p.drawRect(QRectF(cx - 17, top - 1, 34, 2));
+                p.setBrush(QColor("#E0344B"));
+                p.drawEllipse(QPointF(cx, top + 2), 3, 3);
+                p.setBrush(QColor("#3A7BD5"));
+                p.drawEllipse(QPointF(cx - 21, top - 12), 2.5, 2.5);
+                p.drawEllipse(QPointF(cx + 21, top - 12), 2.5, 2.5);
+                p.setBrush(QColor("#E0344B"));
+                p.drawEllipse(QPointF(cx, top - 16), 2.5, 2.5);
+                break;
+            }
+            case 5: {  // chapeau de fête rayé
+                QPainterPath cone;
+                cone.moveTo(cx - 15, top + 4);
+                cone.lineTo(cx, top - 32);
+                cone.lineTo(cx + 15, top + 4);
+                cone.closeSubpath();
+                p.setPen(Qt::NoPen);
+                p.setBrush(QColor("#F7D046"));
+                p.drawPath(cone);
+                p.save();
+                p.setClipPath(cone);
+                p.setPen(QPen(QColor("#E8559A"), 4));
+                for (int i = -3; i < 6; ++i)
+                    p.drawLine(QPointF(cx - 20, top + 4 - i * 9), QPointF(cx + 20, top - 10 - i * 9));
+                p.restore();
+                p.setPen(line);
+                p.setBrush(Qt::NoBrush);
+                p.drawPath(cone);
+                p.setBrush(QColor("#4FC3F7"));
+                p.drawEllipse(QPointF(cx, top - 33), 5, 5);
+                break;
+            }
+            case 6: {  // béret, posé un peu en arrière
+                const QColor navy("#2C3E70");
+                p.setPen(line);
+                p.setBrush(navy);
+                p.drawRoundedRect(QRectF(cx - 2, top - 15, 4, 7), 2, 2);
+                p.drawEllipse(QRectF(cx - 32, top - 10, 56, 17));
+                p.setPen(Qt::NoPen);
+                p.setBrush(QColor(255, 255, 255, 45));
+                p.drawEllipse(QRectF(cx - 22, top - 7, 18, 5));
+                break;
+            }
+        }
+        p.restore();
+    }
+
+    void drawGlasses(QPainter &p, double fx, double ey, double r) {
+        const double eyes[2] = {-11, 11};
+        if (glasses == 1) {  // rondes
+            p.setPen(QPen(INK, 2));
+            p.setBrush(QColor(255, 255, 255, 55));
+            for (double ex : eyes) p.drawEllipse(QPointF(fx + ex, ey), r, r);
+            p.setBrush(Qt::NoBrush);
+            QPainterPath bridge;
+            bridge.moveTo(fx - 11 + r, ey - 1);
+            bridge.quadTo(fx, ey - 5, fx + 11 - r, ey - 1);
+            p.drawPath(bridge);
+        } else {  // de soleil
+            p.setPen(QPen(INK, 2));
+            p.setBrush(QColor("#1E1E24"));
+            for (double ex : eyes) p.drawRoundedRect(QRectF(fx + ex - 8.5, ey - 6, 17, 11.5), 5, 5);
+            p.drawLine(QPointF(fx - 3, ey - 3), QPointF(fx + 3, ey - 3));
+            p.setPen(QPen(QColor(255, 255, 255, 140), 1.6, Qt::SolidLine, Qt::RoundCap));
+            for (double ex : eyes) p.drawLine(QPointF(fx + ex - 5, ey - 3), QPointF(fx + ex - 2, ey - 3));
+        }
+    }
+
+    void drawNeck(QPainter &p, const QRectF &body, double cx) {
+        p.save();
+        mirrorIfLeft(p, cx);
+        const QPen line(INK, 1.6, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
+        if (neck == 1) {  // nœud papillon
+            QPointF c(cx + 2, body.bottom() - 6);
+            QPolygonF l, r;
+            l << c << QPointF(c.x() - 10, c.y() - 6) << QPointF(c.x() - 10, c.y() + 6);
+            r << c << QPointF(c.x() + 10, c.y() - 6) << QPointF(c.x() + 10, c.y() + 6);
+            p.setPen(line);
+            p.setBrush(QColor("#C0392B"));
+            p.drawPolygon(l);
+            p.drawPolygon(r);
+            p.drawEllipse(c, 3, 3);
+        } else {  // écharpe rayée, un pan qui pend derrière
+            const QColor wool("#3FA34D");
+            QRectF band(body.left() + 4, body.bottom() - 10, body.width() - 8, 9);
+            QRectF tail(cx - 18, body.bottom() - 6, 9, 18);
+            p.setPen(line);
+            p.setBrush(wool);
+            p.drawRoundedRect(tail, 3, 3);
+            p.drawRoundedRect(band, 4.5, 4.5);
+            p.setPen(QPen(QColor(255, 255, 255, 170), 2));
+            for (double yy : {tail.top() + 9, tail.top() + 14}) p.drawLine(QPointF(tail.left() + 1.5, yy), QPointF(tail.right() - 1.5, yy));
+            for (double xx = band.left() + 12; xx < band.right() - 6; xx += 12)
+                p.drawLine(QPointF(xx, band.top() + 2), QPointF(xx, band.bottom() - 2));
+        }
+        p.restore();
+    }
+
     void drawStar(QPainter &p, double sx, double sy, double r, double rot, const QColor &dark, const QColor &light) {
         QPainterPath path;
         for (int i = 0; i < 8; ++i) {
@@ -1400,7 +1665,7 @@ private:
     void layoutBubble() {
         const QSize ws = winSize();
         const bool wall = surface == Surface::Left || surface == Surface::Right;
-        const double bodyDepth = 12 + 100 * SCALE;  // distance pieds -> bout de l'antenne + marge
+        const double bodyDepth = 12 + (100 - HAT_TOP[hat]) * SCALE;  // distance pieds -> bout de l'antenne + marge
         const double maxText = wall ? ws.width() - bodyDepth - 12 - 20 : W - 30;
 
         const int flags = Qt::AlignCenter | Qt::TextWordWrap;
@@ -1413,7 +1678,7 @@ private:
         switch (surface) {
             case Surface::Floor: {
                 double bx = std::clamp(cx - bw / 2, 2.0, ws.width() - bw - 2);
-                double by = std::max(2.0, (H - FEET - (14 + 52 + 30) * SCALE) - bh);
+                double by = std::max(2.0, (H - FEET - (14 + 52 + 30 - HAT_TOP[hat]) * SCALE) - bh);
                 rect = QRectF(bx, by, bw, bh);
                 tail << QPointF(cx - 7, rect.bottom() - 1) << QPointF(cx + 2, rect.bottom() + 9)
                      << QPointF(cx + 7, rect.bottom() - 1);
@@ -1485,6 +1750,7 @@ private:
     double lastTick = now();
     QSettings settings{"compagnon", "compagnon"};
     int colorIndex = 0;
+    int hat = 0, glasses = 0, neck = 0;  // accessoires (0 = aucun)
     double animStart = 0;   // valeur de t au début de l'animation en cours
     double rollStartX = 0;
     double heartsStart = -1000, heartsUntil = -1000;
