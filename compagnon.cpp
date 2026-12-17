@@ -151,6 +151,45 @@ const QColor INK("#2B1D17");
 const QColor HEART("#E8455F");
 const QColor BLUSH(255, 140, 140, 150);
 
+// Phrases de petit savant : formules, sciences, citations célèbres.
+const QStringList PHRASES_SAVANT = {
+    "E = mc² ! Merci Albert.",
+    "π = 3,14159265... je continue ?",
+    "e^(iπ) + 1 = 0. La plus belle formule du monde !",
+    "F = m × a. C'est pour ça que je tombe quand tu me lâches !",
+    "a² + b² = c². Pythagore, c'est pratique pour couper les coins !",
+    "PV = nRT. Je suis un gaz parfait, moi.",
+    "H₂O : deux hydrogènes, un oxygène. Et beaucoup de soif.",
+    "i² = −1. Les nombres imaginaires, c'est mon rayon.",
+    "√2 ≈ 1,414. Irrationnel, comme moi parfois.",
+    "0,999... = 1. Si, si, c'est vrai !",
+    "Le nombre d'or : 1,618... Mes proportions sont parfaites.",
+    "1 + 1 = 10. En binaire, bien sûr.",
+    "Il y a 10 sortes de gens : ceux qui comprennent le binaire, et les autres.",
+    "La gravité, c'est 9,81 m/s². Je l'ai testée plusieurs fois.",
+    "La lumière va à 300 000 km/s. Moi, un peu moins.",
+    "La lumière du Soleil met 8 minutes à arriver. Elle est déjà vieille !",
+    "Une année-lumière, c'est presque 10 000 milliards de km.",
+    "À l'équateur, la Terre tourne à 1 670 km/h. Et toi, tu as le tournis ?",
+    "Le zéro absolu, c'est −273,15 °C. Brrr.",
+    "Le son voyage à 343 m/s. Mes « Hic ! » aussi.",
+    "Le Soleil est 109 fois plus large que la Terre.",
+    "Il y a plus d'étoiles dans l'univers que de grains de sable sur Terre.",
+    "Ton cerveau a environ 86 milliards de neurones. Le mien, beaucoup moins.",
+    "La mitochondrie, c'est la centrale énergétique de la cellule !",
+    "Ton ADN, c'est 3 milliards de lettres. Moi, je n'ai que des phrases.",
+    "L'entropie augmente toujours. C'est pour ça que ton bureau est en désordre !",
+    "Rien ne se perd, rien ne se crée, tout se transforme. — Lavoisier",
+    "Je pense, donc je suis. — Descartes",
+    "Eurêka ! — Archimède, dans son bain.",
+    "Newton a reçu une pomme sur la tête. Moi, c'est ta souris.",
+    "Le chat de Schrödinger est à la fois mort et vivant. Pauvre bête.",
+    "42. C'est la réponse. Mais quelle était la question ?",
+    "Un octet, c'est 8 bits. Et moi, je suis fait de pixels.",
+    "Tout est relatif. Surtout l'heure du goûter.",
+    "Δx · Δp ≥ ħ/2. Je ne sais jamais où je suis ni où je vais !",
+};
+
 const QStringList PHRASES = {
     "Coucou !",
     "Tu codes encore ?",
@@ -489,6 +528,11 @@ const Dialogue DIALOGUES[] = {
     {{"Tu crois qu'on est des vrais ?", "Je pense, donc je suis.", "Moi je marche, donc je suis !"}, End::Hug},
     {{"On fait une minute de silence ?", "Pourquoi ?", "Pour tous les bugs disparus.", "..."}, End::None},
     {{"Ommm...", "Tu médites ?", "Oui, rejoins-moi.", "Ommm..."}, End::Meditate},
+    {{"E = mc² !", "Et toi, tu es plutôt m ou plutôt c ?", "Moi je suis c, je vais trop vite !"}, End::Laugh},
+    {{"Combien font 0,1 + 0,2 ?", "0,3 !", "Pour un ordinateur : 0,30000000000000004.", "Les ordinateurs, alors..."}, End::Laugh},
+    {{"Je connais π par cœur : 3,14159...", "26535 89793 !", "Frimeur.", "Hé hé."}, End::Wave},
+    {{"Si on lâche une plume et un marteau dans le vide...", "Ils tombent pareil !", "Exact, Galilée serait fier."}, End::Jump},
+    {{"Tu crois aux univers parallèles ?", "Dans l'un d'eux, on est carrés.", "Quelle horreur !"}, End::Hug},
 };
 
 // Petit cœur dessiné en chemin (centre (x, y), taille s).
@@ -634,7 +678,7 @@ protected:
             } else if (random01() < 0.35) {
                 hug();
             } else {
-                say(choice(PHRASES));
+                say(anyPhrase());
                 jump(8);
             }
         }
@@ -925,6 +969,9 @@ private:
         if (talk) say("Aaaaah... (bâillement)", 2);
     }
 
+    // Une phrase au hasard, parfois une phrase de savant.
+    static QString anyPhrase() { return random01() < 0.3 ? choice(PHRASES_SAVANT) : choice(PHRASES); }
+
     // Salto arrière : un grand saut avec un tour complet.
     void flip(bool talk = true) {
         if (surface != Surface::Floor || !onGround()) return;
@@ -997,6 +1044,10 @@ private:
 
     void readBook() {
         setState(State::Read, uniform(6, 9));
+        if (random01() < 0.5) {
+            say("J'ai lu que... " + choice(PHRASES_SAVANT), 3.5);
+            return;
+        }
         say(choice({"Chut, je lis.", "Un bon livre, rien de tel.", "Ce chapitre est passionnant !",
                     "« Il était une fois un petit compagnon... »"}), 2.5);
     }
@@ -1221,7 +1272,7 @@ private:
                 spin(true);  // change de tenue tout seul
             } else {
                 setState(State::Idle, 3);
-                say(random01() < 0.35 ? accessoryPhrase() : choice(PHRASES));
+                say(random01() < 0.3 ? accessoryPhrase() : anyPhrase());
             }
         } else {
             const QStringList &ici = surface == Surface::Ceiling ? PHRASES_PLAFOND : PHRASES_MUR;
@@ -1252,7 +1303,7 @@ private:
                 spin(true);
             } else {
                 setState(State::Idle, 3);
-                say(random01() < 0.6 ? choice(ici) : choice(PHRASES));
+                say(random01() < 0.6 ? choice(ici) : anyPhrase());
             }
         }
     }
@@ -1737,7 +1788,7 @@ private:
             return;
         }
         if (a == aTalk) {
-            say(choice(PHRASES));
+            say(anyPhrase());
         } else if (a == aHug) {
             hug();
         } else if (a == aJump) {

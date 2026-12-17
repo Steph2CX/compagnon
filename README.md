@@ -39,6 +39,10 @@ un livre en tournant les pages.
 
 ![Jonglage, hoquet, chewing-gum, froid, papillon, lecture](docs/animations3.png)
 
+C'est aussi un petit savant : il récite des formules (« E = mc² ! Merci Albert. »,
+« e^(iπ) + 1 = 0 »), des chiffres sur la nature et des citations célèbres, surtout
+quand il lit. Ses doubles en discutent entre eux.
+
 Ses pattes sont articulées (cuisse, genou, tibia, coussinet) : les pieds restent posés
 au sol pendant la marche, se lèvent l'un après l'autre et se replient en vol.
 
