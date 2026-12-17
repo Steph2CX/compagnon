@@ -45,6 +45,11 @@ constexpr int HC = 190;            // au plafond (largeur W)
 constexpr int WW = 280, HW = 160;  // sur un mur
 constexpr double FEET = 12;        // marge entre les pieds et le bord de l'écran
 constexpr double CENTER_UP = 36;   // centre du corps, au-dessus des pieds
+// Taille du perso (1 = normale). La fenêtre garde sa taille pour la bulle,
+// seul le dessin du perso est réduit.
+double SCALE = 1.0;
+struct TailleOpt { const char *name; double scale; };
+const TailleOpt TAILLES[] = {{"Normal", 1.0}, {"Petit (÷ 1,5)", 1 / 1.5}, {"Tout petit (÷ 2)", 0.5}};
 
 // Toute la logique est exprimée en « pas » de 1/40 s (FPS). Pour économiser le CPU,
 // on ne se réveille vraiment à 40 Hz que quand ça bouge vite (saut, lancer, drag) ;
@@ -256,6 +261,7 @@ public:
             // préférences gardées d'une session à l'autre (~/.config/compagnon/compagnon.conf)
             colorIndex = std::clamp(settings.value("couleur", 0).toInt(), 0, RAINBOW);
             climbEnabled = settings.value("contour", true).toBool();
+            SCALE = std::clamp(settings.value("taille", 1.0).toDouble(), 0.3, 1.0);
             x = geo.x() + randint(0, std::max(1, geo.width() - W));
             y = ground();
         } else {
@@ -315,7 +321,7 @@ protected:
             if (surface != Surface::Floor) {
                 // décroché d'un mur : il reprend sa forme « debout », le corps sous le curseur
                 setSurface(Surface::Floor);
-                dragOffset = QPoint(W / 2, int(H - FEET - CENTER_UP));
+                dragOffset = QPoint(W / 2, int(H - FEET - CENTER_UP * SCALE));
             }
             state = State::Drag;
             targetU.reset();
@@ -367,6 +373,7 @@ protected:
         p.save();
         p.translate(anchorLocal());
         p.rotate(angle());
+        p.scale(SCALE, SCALE);
         p.translate(-W / 2.0, -(H - FEET));
         drawBody(p);
         p.restore();
@@ -425,7 +432,7 @@ private:
         return {};
     }
     QPointF bodyCenterScreen() const {
-        return QPointF(winPos()) + anchorLocal() + QTransform().rotate(angle()).map(QPointF(0, -CENTER_UP));
+        return QPointF(winPos()) + anchorLocal() + QTransform().rotate(angle()).map(QPointF(0, -CENTER_UP * SCALE));
     }
 
     void place() {
@@ -514,6 +521,18 @@ private:
             dark = PALETTES[colorIndex].dark;
             light = PALETTES[colorIndex].light;
         }
+    }
+
+    // Change la taille de tous les compagnons (réglage commun).
+    void setScale(double s) {
+        SCALE = s;
+        settings.setValue("taille", s);
+        for (Compagnon *c : all) {
+            if (!c->bubble.isEmpty()) c->layoutBubble();
+            c->squash = 0.4;
+            c->update();
+        }
+        say(s < 0.99 ? "Je me fais tout petit !" : "Me revoilà en grand !", 2);
     }
 
     void setColor(int idx) {
@@ -673,7 +692,7 @@ private:
         QPointF c = bodyCenterScreen();
         surface = Surface::Floor;
         x = std::clamp(c.x() - W / 2.0, left(), right());
-        y = std::min(c.y() - (H - FEET - CENTER_UP), ground() - 1);
+        y = std::min(c.y() - (H - FEET - CENTER_UP * SCALE), ground() - 1);
         vx = vy = 0;
         targetU.reset();
         squash = 0.3;
@@ -805,8 +824,8 @@ private:
             }
         } else if (state == State::Roll) {
             // roulade : il avance d'un tour de corps (rayon ~30 px)
-            double nx = std::clamp(x + facing * 3.2 * k, left(), right());
-            bool done = nx == x || std::abs(nx - rollStartX) >= 2 * M_PI * 30;
+            double nx = std::clamp(x + facing * 3.2 * SCALE * k, left(), right());
+            bool done = nx == x || std::abs(nx - rollStartX) >= 2 * M_PI * 30 * SCALE;
             x = nx;
             if (done) {
                 setState(State::Idle, uniform(1, 2.5));
@@ -875,6 +894,17 @@ private:
             colActions.push_back(ca);
         }
 
+        QMenu *sizeMenu = m.addMenu("Taille");
+        auto *sizeGroup = new QActionGroup(sizeMenu);
+        std::vector<QAction *> sizeActions;
+        for (const TailleOpt &o : TAILLES) {
+            QAction *sa = sizeMenu->addAction(o.name);
+            sa->setCheckable(true);
+            sa->setChecked(std::abs(o.scale - SCALE) < 0.01);
+            sizeGroup->addAction(sa);
+            sizeActions.push_back(sa);
+        }
+
         QAction *aFollow = m.addAction("Suis ma souris");
         aFollow->setCheckable(true);
         aFollow->setChecked(follow);
@@ -890,6 +920,8 @@ private:
         if (!a) return;
         for (int i = 0; i <= RAINBOW; ++i)
             if (a == colActions[i]) return setColor(i);
+        for (size_t i = 0; i < sizeActions.size(); ++i)
+            if (a == sizeActions[i]) return setScale(TAILLES[i].scale);
         if (a == aTalk) {
             say(choice(PHRASES));
         } else if (a == aHug) {
@@ -1129,7 +1161,7 @@ private:
         } else if (rolling) {  // tourne sur lui-même autour du centre du corps
             double c = base - legsH - 26;
             p.translate(cx, c);
-            p.rotate((x - rollStartX) / 30.0 * 180 / M_PI);
+            p.rotate((x - rollStartX) / (30.0 * SCALE) * 180 / M_PI);
             p.translate(-cx, -c);
         }
 
@@ -1323,7 +1355,7 @@ private:
     void layoutBubble() {
         const QSize ws = winSize();
         const bool wall = surface == Surface::Left || surface == Surface::Right;
-        const double bodyDepth = 108;  // distance pieds -> bout de l'antenne + marge
+        const double bodyDepth = 12 + 96 * SCALE;  // distance pieds -> bout de l'antenne + marge
         const double maxText = wall ? ws.width() - bodyDepth - 12 - 20 : W - 30;
 
         const int flags = Qt::AlignCenter | Qt::TextWordWrap;
@@ -1336,7 +1368,7 @@ private:
         switch (surface) {
             case Surface::Floor: {
                 double bx = std::clamp(cx - bw / 2, 2.0, ws.width() - bw - 2);
-                double by = std::max(2.0, (H - FEET - 10 - 52 - 30) - bh);
+                double by = std::max(2.0, (H - FEET - (10 + 52 + 30) * SCALE) - bh);
                 rect = QRectF(bx, by, bw, bh);
                 tail << QPointF(cx - 7, rect.bottom() - 1) << QPointF(cx + 2, rect.bottom() + 9)
                      << QPointF(cx + 7, rect.bottom() - 1);

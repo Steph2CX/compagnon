@@ -22,6 +22,11 @@ réveil, regarde autour de lui et envoie des cœurs quand tu lui fais un câlin.
 Orange, bleu, vert, violet, rose, jaune, menthe, gris… ou **arc-en-ciel**, qui change
 doucement de teinte. La couleur choisie est gardée d'une session à l'autre.
 
+### Taille
+
+Clic droit → **Taille** : normal, petit (÷ 1,5) ou tout petit (÷ 2). Le réglage
+s'applique à tous les doubles et est gardé d'une session à l'autre.
+
 ### Les doubles
 
 Menu **« Fais un double ! »** (et de temps en temps, il se dédouble tout seul) : un
