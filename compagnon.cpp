@@ -19,7 +19,10 @@
 #include <QPainter>
 #include <QPainterPath>
 #include <QPixmap>
+#include <QPointer>
+#include <QActionGroup>
 #include <QScreen>
+#include <QSettings>
 #include <QTimer>
 #include <QTransform>
 #include <QWidget>
@@ -54,10 +57,25 @@ constexpr double GRAVITY = 0.9;
 constexpr double WALK_SPEED = 1.8;
 constexpr double CLIMB_SPEED = 1.3;
 
-const QColor ORANGE("#D97757");
-const QColor ORANGE_DARK("#A9553A");
-const QColor ORANGE_LIGHT("#F2A385");
+struct Palette {
+    const char *name;
+    QColor body, dark, light;
+};
+const Palette PALETTES[] = {
+    {"Orange", QColor("#D97757"), QColor("#A9553A"), QColor("#F2A385")},
+    {"Bleu", QColor("#5B9BD5"), QColor("#3A6EA5"), QColor("#9CC5EE")},
+    {"Vert", QColor("#6DBE6D"), QColor("#458A45"), QColor("#A8E0A8")},
+    {"Violet", QColor("#9B7BD9"), QColor("#6E4FA9"), QColor("#C6B2F0")},
+    {"Rose", QColor("#E07AA8"), QColor("#A84E78"), QColor("#F4B0CF")},
+    {"Jaune", QColor("#E8C14A"), QColor("#B08E25"), QColor("#F5DD8C")},
+    {"Menthe", QColor("#5CC8B4"), QColor("#36917F"), QColor("#9FE6D8")},
+    {"Gris", QColor("#8A8F98"), QColor("#5C616A"), QColor("#C0C4CA")},
+};
+constexpr int N_PALETTES = int(sizeof(PALETTES) / sizeof(PALETTES[0]));
+constexpr int RAINBOW = N_PALETTES;  // index spécial : couleur qui change en continu
+
 const QColor INK("#2B1D17");
+const QColor HEART("#E8455F");
 const QColor BLUSH(255, 140, 140, 150);
 
 const QStringList PHRASES = {
@@ -140,6 +158,14 @@ const QStringList PHRASES_PLAFOND = {
     "Le monde vu d'en haut, c'est joli.", "Tu me vois, là-haut ?",
     "Je fais du tourisme au plafond.", "Coucou d'en haut !",
 };
+const QStringList PHRASES_CALIN = {
+    "Hihi, ça fait du bien !", "Moi aussi je t'aime bien !", "Encore un câlin ?",
+    "Ronron... ah non, ça c'est les chats.", "Tu es mon humain préféré !", "Trop mignon !",
+};
+const QStringList PHRASES_DANSE = {
+    "♪ La la la ♪", "C'est ma chanson préférée !", "Regarde mes pas de danse !",
+    "Boum boum boum !", "On met le son plus fort ?",
+};
 const QStringList PHRASES_LACHE = {
     "Je lâche !", "Attention en dessous !", "Geronimooo !", "Oups, j'ai glissé !",
 };
@@ -158,31 +184,114 @@ double now() {
     return duration<double>(steady_clock::now().time_since_epoch()).count();
 }
 
-enum class State { Idle, Walk, Sleep, Air, Thrown, Drag };
+enum class State { Idle, Walk, Sleep, Air, Thrown, Drag, Dance, Wave, Roll, Stretch, Look };
+
+// ----------------------------------------------------------------- les doubles
+constexpr int MAX_CLONES = 8;  // chaque double coûte ~1 % de CPU
+
+const QStringList PHRASES_MITOSE = {
+    "Mitose !", "Et hop, un deuxième moi !", "Je me dédouble !", "Copier-coller !",
+    "Ctrl+C, Ctrl+V !", "fork() !",
+};
+const QStringList PHRASES_NE = {
+    "Coucou, moi !", "Tiens, je suis nouveau ici.", "Je suis le double !",
+    "Salut l'original !", "Ça fait bizarre d'exister !",
+};
+const QStringList PHRASES_REACTION = {
+    "Ça va ? Pas trop de bobo ?", "Wouah, quel vol !", "Moi aussi je veux voler !",
+    "Atterrissage parfait !", "Hé, fais attention !", "10 sur 10 !",
+};
+
+// Fin d'une conversation : ce qu'ils font ensemble après.
+enum class End { None, Dance, Hug, Wave, Jump };
+struct Dialogue {
+    QStringList lines;  // alternées : celui qui vient parler, puis l'autre...
+    End end;
+};
+// {moi} = la couleur de celui qui parle, {toi} = celle de l'autre.
+const Dialogue DIALOGUES[] = {
+    {{"Salut toi !", "Oh, salut ! On se connaît ?", "Je crois que tu es... moi ?", "Trop bizarre !"}, End::Wave},
+    {{"Tu as vu ce que tape l'humain ?", "Oui... il y a encore un bug.", "On l'aide ?", "Nan, on fait la sieste."}, End::None},
+    {{"Il fait beau sur le bureau aujourd'hui.", "Un peu trop de fenêtres à mon goût.", "C'est vrai, c'est encombré."}, End::None},
+    {{"Tu veux danser ?", "Avec plaisir !", "Musique !"}, End::Dance},
+    {{"Je suis le vrai !", "Non, c'est moi le vrai !", "On est tous les deux vrais...", "Ah oui, bien vu."}, End::Hug},
+    {{"Tu as mangé quoi ?", "Des octets, comme d'hab.", "Miam, des octets !"}, End::None},
+    {{"Câlin ?", "Câlin !"}, End::Hug},
+    {{"J'ai grimpé jusqu'au plafond ce matin !", "Frimeur...", "Jaloux !"}, End::Jump},
+    {{"Psst... tu entends le ventilateur ?", "Oui, l'humain compile encore.", "Courage, l'humain !"}, End::Wave},
+    {{"J'aime bien ton {toi}.", "Merci ! Ton {toi} est pas mal non plus !", "Hihi !"}, End::Hug},
+    {{"On fait la course ?", "Prêt... feu...", "Partez !"}, End::Jump},
+    {{"Tu crois qu'on est combien ?", "Aucune idée, je ne sais compter qu'en binaire.", "Ça fait 10 alors !"}, End::None},
+    {{"Pierre, feuille, ciseaux !", "Feuille !", "Ciseaux ! J'ai gagné !", "Revanche !"}, End::Jump},
+    {{"Tu as pensé à boire de l'eau ?", "On n'a pas de bouche pour boire...", "Ah. Bon, l'humain alors !"}, End::Wave},
+};
+
+// Petit cœur dessiné en chemin (centre (x, y), taille s).
+QPainterPath heartPath(double x, double y, double s) {
+    QPainterPath h;
+    h.moveTo(x, y + s * 0.35);
+    h.cubicTo(x - s * 1.1, y - s * 0.35, x - s * 0.45, y - s * 1.05, x, y - s * 0.45);
+    h.cubicTo(x + s * 0.45, y - s * 1.05, x + s * 1.1, y - s * 0.35, x, y + s * 0.35);
+    return h;
+}
 enum class Surface { Floor, Left, Right, Ceiling };
 
 }  // namespace
 
 class Compagnon : public QWidget {
 public:
-    Compagnon() {
+    // from == nullptr : le compagnon principal ; sinon un double né de « from ».
+    explicit Compagnon(Compagnon *from = nullptr) : isMain(from == nullptr) {
         setWindowFlags(Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint | Qt::Tool);
         setAttribute(Qt::WA_TranslucentBackground);
         setAttribute(Qt::WA_ShowWithoutActivating);
         zFont.setBold(true);
         bubbleFont.setBold(true);
+        all.push_back(this);
 
         geo = QApplication::primaryScreen()->availableGeometry();
-        x = geo.x() + randint(0, std::max(1, geo.width() - W));
-        y = ground();
         stateUntil = now() + 2;
+
+        if (isMain) {
+            // préférences gardées d'une session à l'autre (~/.config/compagnon/compagnon.conf)
+            colorIndex = std::clamp(settings.value("couleur", 0).toInt(), 0, RAINBOW);
+            climbEnabled = settings.value("contour", true).toBool();
+            x = geo.x() + randint(0, std::max(1, geo.width() - W));
+            y = ground();
+        } else {
+            // un double : autre couleur, éjecté du côté où il y a de la place
+            do colorIndex = randint(0, N_PALETTES - 1);
+            while (colorIndex == from->colorIndex && N_PALETTES > 1);
+            climbEnabled = from->climbEnabled;
+            x = from->x;
+            y = from->y - 1;
+            int dir = (right() - x > x - left()) ? 1 : -1;
+            facing = dir;
+            vx = dir * uniform(4, 7);
+            vy = -uniform(10, 13);
+            state = State::Air;
+            squash = 0.5;
+        }
         place();
 
         timer = new QTimer(this);
         timer->setTimerType(Qt::CoarseTimer);  // laisse le noyau regrouper les réveils
         connect(timer, &QTimer::timeout, this, [this] { tick(); });
-        timer->start(1000 / FPS_IDLE);
-        QTimer::singleShot(800, this, [this] { say(salut()); });
+        timer->start(1000 / (isMain ? FPS_IDLE : FPS));
+        if (isMain)
+            QTimer::singleShot(800, this, [this] { say(salut()); });
+        else
+            QTimer::singleShot(300, this, [this] { say(choice(PHRASES_NE), 2.5); });
+    }
+
+    ~Compagnon() override {
+        if (partner) {  // libère celui avec qui il discutait
+            partner->inConvo = false;
+            partner->partner = nullptr;
+            partner->setState(State::Idle, 1);
+        }
+        all.erase(std::remove(all.begin(), all.end(), this), all.end());
+        if (all.empty()) QTimer::singleShot(0, qApp, &QApplication::quit);
     }
 
 protected:
@@ -239,6 +348,8 @@ protected:
             if (state == State::Sleep) {
                 say("Hein ?! Je dormais pas !", 2.5);
                 setState(State::Idle, 2);
+            } else if (random01() < 0.35) {
+                hug();
             } else {
                 say(choice(PHRASES));
                 jump(8);
@@ -349,7 +460,73 @@ private:
     void setState(State s, double duration) {
         state = s;
         stateUntil = now() + duration;
+        animStart = t;
         applyRate();
+    }
+
+    // ------------------------------------------------------------- animations
+    void hug() {
+        heartsStart = t;
+        heartsUntil = t + 60;  // 1,5 s
+        say(choice(PHRASES_CALIN), 2.5);
+        applyRate();
+    }
+
+    void dance() {
+        if (surface != Surface::Floor || !onGround()) return;
+        setState(State::Dance, uniform(3.5, 5.5));
+        if (random01() < 0.6) say(choice(PHRASES_DANSE), 2.5);
+    }
+
+    void wave() {
+        setState(State::Wave, 2.5);
+        say(random01() < 0.5 ? "Coucou !" : "Youhou, je suis là !", 2);
+    }
+
+    void roll() {
+        if (surface != Surface::Floor || !onGround()) return;
+        // part du côté où il y a de la place
+        facing = (right() - x > x - left()) ? 1 : -1;
+        rollStartX = x;
+        setState(State::Roll, 3);
+        if (random01() < 0.5) say("Roulaaade !", 1.5);
+    }
+
+    void stretch(bool talk = true) {
+        setState(State::Stretch, 2.5);
+        if (talk) say("Aaaaah... (bâillement)", 2);
+    }
+
+    void lookAround() {
+        setState(State::Look, 3);
+        if (random01() < 0.4) say(random01() < 0.5 ? "Hmm ? C'était quoi ce bruit ?" : "Il y a quelqu'un ?", 2);
+    }
+
+    // Couleurs actuelles (la palette « arc-en-ciel » tourne doucement).
+    void colors(QColor &body, QColor &dark, QColor &light) const {
+        if (colorIndex == RAINBOW) {
+            double h = std::fmod(t / 800.0, 1.0);
+            body = QColor::fromHsvF(h, 0.60, 0.85);
+            dark = QColor::fromHsvF(h, 0.65, 0.66);
+            light = QColor::fromHsvF(h, 0.45, 0.95);
+        } else {
+            body = PALETTES[colorIndex].body;
+            dark = PALETTES[colorIndex].dark;
+            light = PALETTES[colorIndex].light;
+        }
+    }
+
+    void setColor(int idx) {
+        colorIndex = idx;
+        if (isMain) settings.setValue("couleur", idx);
+        squash = 0.4;
+        heartsStart = t;
+        heartsUntil = t + 40;
+        if (idx == RAINBOW)
+            say("Je suis tout en couleurs !", 2.5);
+        else
+            say(QString("Me voilà en %1 !").arg(QString(PALETTES[idx].name).toLower()), 2.5);
+        update();
     }
 
     // Choisit la cadence du timer selon ce qu'il fait : inutile de redessiner
@@ -357,9 +534,11 @@ private:
     void applyRate() {
         if (!timer) return;
         int fps = FPS_IDLE;
-        if (state == State::Drag || state == State::Air || state == State::Thrown || !onGround() || vy < 0)
+        if (state == State::Drag || state == State::Air || state == State::Thrown || state == State::Roll ||
+            !onGround() || vy < 0)
             fps = FPS;
-        else if (state == State::Walk)
+        else if (state == State::Walk || state == State::Dance || state == State::Wave ||
+                 state == State::Stretch || state == State::Look || t < heartsUntil)
             fps = FPS_WALK;
         else if (state == State::Sleep)
             fps = FPS_SLEEP;
@@ -383,20 +562,37 @@ private:
     void chooseNext() {
         double r = random01();
         if (surface == Surface::Floor) {
-            if (r < 0.35) {
+            // rencontre avec un double, ou (rarement) il se dédouble tout seul
+            if (all.size() > 1 && random01() < 0.25 && seekFriend()) return;
+            if (all.size() < 4 && random01() < 0.012) {
+                duplicate();
+                setState(State::Idle, 2);
+                return;
+            }
+            if (r < 0.28) {
                 walkTo(uniform(left(), right()), false);
-            } else if (r < 0.47) {
+            } else if (r < 0.38) {
                 if (climbEnabled)
                     walkToCorner();
                 else
                     walkTo(uniform(left(), right()), false);
-            } else if (r < 0.62) {
+            } else if (r < 0.50) {
                 setState(State::Idle, uniform(2, 5));
-            } else if (r < 0.72) {
+            } else if (r < 0.58) {
                 setState(State::Sleep, uniform(6, 14));
                 say("Petite sieste...", 2);
-            } else if (r < 0.85) {
+            } else if (r < 0.68) {
                 jump();
+            } else if (r < 0.75) {
+                dance();
+            } else if (r < 0.80) {
+                wave();
+            } else if (r < 0.85) {
+                roll();
+            } else if (r < 0.89) {
+                stretch();
+            } else if (r < 0.93) {
+                lookAround();
             } else {
                 setState(State::Idle, 3);
                 say(choice(PHRASES));
@@ -409,11 +605,15 @@ private:
                 walkToCorner();
             } else if (r < 0.65) {
                 letGo();
-            } else if (r < 0.80) {
+            } else if (r < 0.72) {
                 setState(State::Idle, uniform(2, 4));
-            } else if (r < 0.88) {
+            } else if (r < 0.79) {
                 setState(State::Sleep, uniform(5, 10));
                 say(surface == Surface::Ceiling ? "Je dors comme une chauve-souris..." : "Petite sieste verticale...", 2);
+            } else if (r < 0.85) {
+                wave();
+            } else if (r < 0.91) {
+                lookAround();
             } else {
                 setState(State::Idle, 3);
                 say(random01() < 0.6 ? choice(ici) : choice(PHRASES));
@@ -516,6 +716,7 @@ private:
             } else {
                 vy = 0;
                 vx = 0;
+                if (state == State::Thrown) reactToLanding();
                 if (state == State::Air || state == State::Thrown) setState(State::Idle, uniform(1, 3));
             }
         }
@@ -590,6 +791,8 @@ private:
                     if (cornerOnArrive && climbEnabled && !follow) {
                         cornerOnArrive = false;
                         turnCorner();
+                    } else if (meetTarget) {
+                        tryMeet();
                     } else {
                         setState(State::Idle, uniform(1.5, 4));
                     }
@@ -600,13 +803,26 @@ private:
                     phase += 0.35 * k;
                 }
             }
+        } else if (state == State::Roll) {
+            // roulade : il avance d'un tour de corps (rayon ~30 px)
+            double nx = std::clamp(x + facing * 3.2 * k, left(), right());
+            bool done = nx == x || std::abs(nx - rollStartX) >= 2 * M_PI * 30;
+            x = nx;
+            if (done) {
+                setState(State::Idle, uniform(1, 2.5));
+                if (random01() < 0.4) say("Ouh, la tête qui tourne !", 2);
+            }
         } else {
             phase *= std::pow(0.9, k);
         }
 
         if (n > stateUntil && !follow) {
-            if (state == State::Sleep) say("Mmh... j'ai bien dormi !", 2.5);
-            chooseNext();
+            if (state == State::Sleep) {
+                say("Mmh... j'ai bien dormi !", 2.5);
+                stretch(false);  // petit étirement au réveil
+            } else {
+                chooseNext();
+            }
         }
 
         place();
@@ -615,12 +831,50 @@ private:
     }
 
     void showMenu(const QPoint &p) {
+        const bool floor = surface == Surface::Floor;
         QMenu m;
         QAction *aTalk = m.addAction("Dis quelque chose");
-        QAction *aJump = m.addAction("Saute !");
-        QAction *aClimb = m.addAction(surface == Surface::Floor ? "Grimpe au mur !" : "Redescends !");
+        QAction *aHug = m.addAction("Fais un câlin");
+
+        QMenu *anim = m.addMenu("Animations");
+        QAction *aJump = anim->addAction("Saute !");
+        QAction *aDance = anim->addAction("Danse !");
+        QAction *aWave = anim->addAction("Fais coucou");
+        QAction *aRoll = anim->addAction("Fais une roulade");
+        QAction *aStretch = anim->addAction("Étire-toi");
+        QAction *aLook = anim->addAction("Regarde autour de toi");
+        aJump->setEnabled(floor);
+        aDance->setEnabled(floor);
+        aRoll->setEnabled(floor);
+
+        QAction *aClimb = m.addAction(floor ? "Grimpe au mur !" : "Redescends !");
         QAction *aSleep = m.addAction("Fais dodo");
         m.addSeparator();
+
+        QAction *aClone = m.addAction("Fais un double !");
+        aClone->setEnabled(floor && onGround() && int(all.size()) < MAX_CLONES);
+        QAction *aChat = m.addAction("Va discuter avec un double");
+        aChat->setEnabled(floor && all.size() > 1);
+        m.addSeparator();
+
+        QMenu *col = m.addMenu("Couleur");
+        auto *group = new QActionGroup(col);
+        std::vector<QAction *> colActions;
+        for (int i = 0; i <= RAINBOW; ++i) {
+            QAction *ca = col->addAction(i == RAINBOW ? QString("Arc-en-ciel") : QString(PALETTES[i].name));
+            if (i < RAINBOW) {
+                QPixmap sw(14, 14);
+                sw.fill(PALETTES[i].body);
+                ca->setIcon(QIcon(sw));
+            } else {
+                col->insertSeparator(ca);
+            }
+            ca->setCheckable(true);
+            ca->setChecked(i == colorIndex);
+            group->addAction(ca);
+            colActions.push_back(ca);
+        }
+
         QAction *aFollow = m.addAction("Suis ma souris");
         aFollow->setCheckable(true);
         aFollow->setChecked(follow);
@@ -628,14 +882,32 @@ private:
         aWalls->setCheckable(true);
         aWalls->setChecked(climbEnabled);
         m.addSeparator();
-        QAction *aQuit = m.addAction("Au revoir");
-        aJump->setEnabled(surface == Surface::Floor);
+        QAction *aQuit = m.addAction(all.size() > 1 ? "Au revoir (celui-ci)" : "Au revoir");
+        QAction *aQuitAll = nullptr;
+        if (all.size() > 1) aQuitAll = m.addAction("Au revoir tout le monde");
 
         QAction *a = m.exec(p);
+        if (!a) return;
+        for (int i = 0; i <= RAINBOW; ++i)
+            if (a == colActions[i]) return setColor(i);
         if (a == aTalk) {
             say(choice(PHRASES));
+        } else if (a == aHug) {
+            hug();
         } else if (a == aJump) {
             jump(17);
+        } else if (a == aDance) {
+            follow = false;
+            dance();
+        } else if (a == aWave) {
+            wave();
+        } else if (a == aRoll) {
+            follow = false;
+            roll();
+        } else if (a == aStretch) {
+            stretch();
+        } else if (a == aLook) {
+            lookAround();
         } else if (a == aClimb) {
             if (surface == Surface::Floor) {
                 follow = false;
@@ -654,6 +926,7 @@ private:
             say(follow ? "Je te suis !" : "OK, je me balade.", 2);
         } else if (a == aWalls) {
             climbEnabled = !climbEnabled;
+            if (isMain) settings.setValue("contour", climbEnabled);
             if (climbEnabled) {
                 say("Je vais explorer les bords !", 2);
             } else {
@@ -661,10 +934,138 @@ private:
                 if (surface != Surface::Floor) letGo(false);
                 say("D'accord, je reste par terre.", 2);
             }
+        } else if (a == aClone) {
+            duplicate();
+        } else if (a == aChat) {
+            follow = false;
+            if (!seekFriend()) say("Ils sont tous occupés...", 2);
         } else if (a == aQuit) {
-            say("À plus tard !", 5);
-            QTimer::singleShot(1200, qApp, &QApplication::quit);
+            if (all.size() > 1) {
+                say("Salut les copains !", 2);
+                QTimer::singleShot(1200, this, [this] { hide(); deleteLater(); });
+            } else {
+                say("À plus tard !", 5);
+                QTimer::singleShot(1200, qApp, &QApplication::quit);
+            }
+        } else if (a == aQuitAll) {
+            for (Compagnon *c : all) c->say(c == this ? "À plus tard !" : "Au revoir !", 5);
+            QTimer::singleShot(1500, qApp, &QApplication::quit);
         }
+    }
+
+    // --------------------------------------------------- doubles et discussions
+    void duplicate() {
+        if (surface != Surface::Floor || !onGround() || int(all.size()) >= MAX_CLONES) return;
+        squash = 0.6;
+        say(choice(PHRASES_MITOSE), 2);
+        auto *c = new Compagnon(this);
+        c->show();
+    }
+
+    // Un double libre pour discuter (au sol, pas occupé).
+    bool available() const {
+        return surface == Surface::Floor && onGround() && !inConvo && !follow &&
+               (state == State::Idle || state == State::Walk);
+    }
+
+    // Choisit un double libre et marche jusqu'à lui.
+    bool seekFriend() {
+        if (surface != Surface::Floor || !onGround()) return false;
+        std::vector<Compagnon *> libres;
+        for (Compagnon *c : all)
+            if (c != this && c->available()) libres.push_back(c);
+        if (libres.empty()) return false;
+        Compagnon *f = libres[randint(0, int(libres.size()) - 1)];
+        meetTarget = f;
+        // l'autre l'attend sur place en le regardant
+        f->targetU.reset();
+        f->cornerOnArrive = false;
+        f->setState(State::Idle, 12);
+        f->facing = x > f->x ? 1 : -1;
+        walkTo(f->x + (f->x > x ? -95 : 95), false);
+        if (std::abs(f->x - x) < 120) tryMeet();
+        return true;
+    }
+
+    void tryMeet() {
+        Compagnon *f = meetTarget;
+        meetTarget = nullptr;
+        if (f && f->available() && available() && std::abs(f->x - x) < 220)
+            startConversation(f);
+        else
+            setState(State::Idle, uniform(1.5, 3));
+    }
+
+    void startConversation(Compagnon *o) {
+        const int di = randint(0, int(std::size(DIALOGUES)) - 1);
+        inConvo = o->inConvo = true;
+        partner = o;
+        o->partner = this;
+        facing = o->x > x ? 1 : -1;
+        o->facing = -facing;
+        const double len = DIALOGUES[di].lines.size() * 2.4 + 5;
+        for (Compagnon *c : {this, o}) {
+            c->targetU.reset();
+            c->cornerOnArrive = false;
+            c->setState(State::Idle, len);
+        }
+        convoStep(di, 0);
+    }
+
+    void convoStep(int di, int i) {
+        Compagnon *o = partner;
+        const bool ok = inConvo && o && o->inConvo && state == State::Idle && o->state == State::Idle;
+        const Dialogue &d = DIALOGUES[di];
+        if (!ok || i >= int(d.lines.size())) {
+            endConversation(ok ? d.end : End::None);
+            return;
+        }
+        Compagnon *sp = (i % 2 == 0) ? this : o;
+        Compagnon *other = (i % 2 == 0) ? o : this;
+        QString line = d.lines[i];
+        line.replace("{moi}", sp->colorName()).replace("{toi}", other->colorName());
+        sp->say(line, 2.3);
+        sp->squash = 0.15;
+        QTimer::singleShot(2400, this, [this, di, i] { convoStep(di, i + 1); });
+    }
+
+    void endConversation(End end) {
+        Compagnon *o = partner;
+        inConvo = false;
+        partner = nullptr;
+        if (o) {
+            o->inConvo = false;
+            o->partner = nullptr;
+        }
+        for (Compagnon *c : {this, o}) {
+            if (!c || c->state != State::Idle) continue;
+            switch (end) {
+                case End::Dance: c->dance(); break;
+                case End::Hug: c->hug(); c->setState(State::Idle, 2); break;
+                case End::Wave: c->setState(State::Wave, 2.5); break;
+                case End::Jump: c->jump(); break;
+                case End::None: c->setState(State::Idle, uniform(1, 3)); break;
+            }
+        }
+    }
+
+    // Les doubles proches réagissent quand l'un d'eux atterrit après un lancer.
+    void reactToLanding() {
+        for (Compagnon *c : all) {
+            if (c == this || !c->available() || c->state == State::Sleep) continue;
+            if (std::abs(c->x - x) > 400 || random01() < 0.4) continue;
+            double lx = x;
+            QPointer<Compagnon> cp = c;
+            QTimer::singleShot(randint(400, 1200), c, [cp, lx] {
+                if (!cp || !cp->available()) return;
+                cp->facing = lx > cp->x ? 1 : -1;
+                cp->say(choice(PHRASES_REACTION), 2.5);
+            });
+        }
+    }
+
+    QString colorName() const {
+        return colorIndex == RAINBOW ? QString("arc-en-ciel") : QString(PALETTES[colorIndex].name).toLower();
     }
 
     // Le perso, dans son repère « debout » (pieds en (W/2, H - FEET)).
@@ -674,7 +1075,17 @@ private:
         const bool walking = state == State::Walk;
         const bool dragged = state == State::Drag;
         const bool sleeping = state == State::Sleep;
+        const bool dancing = state == State::Dance;
+        const bool waving = state == State::Wave;
+        const bool rolling = state == State::Roll;
+        const bool stretching = state == State::Stretch;
+        const bool looking = state == State::Look;
         const bool airborne = !onGround() && !dragged;
+        const bool loved = t < heartsUntil;
+        const double at = t - animStart;  // temps écoulé dans l'animation (pas de 1/40 s)
+
+        QColor cBody, cDark, cLight;
+        colors(cBody, cDark, cLight);
 
         // déformation (rebond / respiration)
         double breath = std::sin(t * 0.08) * (sleeping ? 1.5 : 0.8);
@@ -686,21 +1097,45 @@ private:
             bh += 6;
             bw -= 4;
         }
+        double stretchK = 0;
+        if (stretching) {  // il s'étire vers le haut puis se tasse
+            stretchK = std::sin(std::min(1.0, at / 100.0) * M_PI);
+            bh += 14 * stretchK;
+            bw -= 8 * stretchK;
+        }
+        if (dancing) {
+            double beat = std::abs(std::sin(at * 0.2));
+            bob = beat * 6;
+            bh -= (1 - beat) * 4;
+            bw += (1 - beat) * 4;
+        }
 
         const double legsH = 10;
         double bodyBottom = base - legsH - bob;
         QRectF body(cx - bw / 2, bodyBottom - bh, bw, bh);
 
-        // ombre
+        // ombre (ne tourne pas avec le corps)
         if (!dragged && !airborne) {
             p.setPen(Qt::NoPen);
             p.setBrush(QColor(0, 0, 0, 50));
             p.drawEllipse(QRectF(cx - 34, base - 4, 68, 9));
         }
 
+        p.save();
+        if (dancing) {  // se dandine autour des pieds
+            p.translate(cx, base);
+            p.rotate(std::sin(at * 0.1) * 12);
+            p.translate(-cx, -base);
+        } else if (rolling) {  // tourne sur lui-même autour du centre du corps
+            double c = base - legsH - 26;
+            p.translate(cx, c);
+            p.rotate((x - rollStartX) / 30.0 * 180 / M_PI);
+            p.translate(-cx, -c);
+        }
+
         // pattes
         p.setPen(Qt::NoPen);
-        p.setBrush(ORANGE_DARK);
+        p.setBrush(cDark);
         const double legX[4] = {-22, -8, 8, 22};
         for (int i = 0; i < 4; ++i) {
             double ph = phase + (i % 2) * M_PI;
@@ -712,69 +1147,115 @@ private:
                 off = std::sin(t * 0.3 + i) * 3;
                 lh += 5;
             }
+            if (dancing) {  // petits pas de danse
+                double s = std::sin(at * 0.2 + (i % 2) * M_PI);
+                off = s * 3;
+                lh = legsH + 2 + bob - std::max(0.0, s) * 4;
+            }
             if (airborne) lh -= 3;
+            if (rolling) lh = 5;  // pattes rentrées
             p.drawRoundedRect(QRectF(cx + legX[i] + off - 4, ly, 8, lh), 3, 3);
         }
 
         // antenne en étoile
         double top = body.top();
-        double wig = std::sin(t * 0.15) * (sleeping ? 1 : 6);
+        double wig = std::sin(t * (dancing ? 0.4 : 0.15)) * (sleeping ? 1 : dancing ? 10 : 6);
         double sx = cx + wig * 0.5 + facing * 4, sy = top - 14;
-        p.setPen(QPen(ORANGE_DARK, 3, Qt::SolidLine, Qt::RoundCap));
+        p.setPen(QPen(cDark, 3, Qt::SolidLine, Qt::RoundCap));
         p.drawLine(QPointF(cx + facing * 4, top + 4), QPointF(sx, sy));
-        drawStar(p, sx, sy - 2, 7 + std::sin(t * 0.2) * 1.2, t * 0.04);
+        drawStar(p, sx, sy - 2, 7 + std::sin(t * 0.2) * 1.2, t * (dancing || loved ? 0.15 : 0.04), cDark, cLight);
 
         // corps
         QPainterPath path;
         path.addRoundedRect(body, 24, 24);
-        p.setPen(QPen(ORANGE_DARK, 2.5));
-        p.setBrush(ORANGE);
+        p.setPen(QPen(cDark, 2.5));
+        p.setBrush(cBody);
         p.drawPath(path);
         // reflet
         p.setPen(Qt::NoPen);
         p.setBrush(QColor(255, 255, 255, 60));
         p.drawEllipse(QRectF(body.left() + 10, body.top() + 6, 18, 10));
 
+        // bras qui fait coucou
+        if (waving) {
+            double side = facing;
+            QPointF pivot(cx + side * (bw / 2 - 5), body.center().y());
+            double ang = side * (35 + std::sin(at * 0.45) * 28);
+            p.save();
+            p.translate(pivot);
+            p.rotate(ang);
+            p.setPen(QPen(cDark, 2));
+            p.setBrush(cBody);
+            p.drawRoundedRect(QRectF(-5, -22, 10, 24), 5, 5);
+            p.restore();
+        }
+
         // visage
         double fx = cx + facing * 5;
         double ey = body.top() + bh * 0.45;
-        p.setBrush(BLUSH);
+        QColor blush = BLUSH;
+        if (loved) blush.setAlpha(230);
+        p.setPen(Qt::NoPen);
+        p.setBrush(blush);
         p.drawEllipse(QRectF(fx - 25, ey + 6, 10, 6));
         p.drawEllipse(QRectF(fx + 15, ey + 6, 10, 6));
 
         const double eyes[2] = {-11, 11};
+        const bool happy = dancing || waving || loved;
         p.setBrush(INK);
-        if (sleeping || (blink > 0 && !dragged)) {
+        if (sleeping || stretching || (blink > 0 && !dragged && !happy)) {
             p.setPen(QPen(INK, 2.5, Qt::SolidLine, Qt::RoundCap));
             for (double ex : eyes) p.drawLine(QPointF(fx + ex - 4, ey), QPointF(fx + ex + 4, ey));
-        } else if (dragged) {
+        } else if (dragged || rolling) {
             p.setPen(QPen(INK, 2));
             p.setBrush(Qt::white);
             for (double ex : eyes) p.drawEllipse(QPointF(fx + ex, ey), 6, 6);
             p.setBrush(INK);
             for (double ex : eyes) p.drawEllipse(QPointF(fx + ex, ey + 1), 2.5, 2.5);
+        } else if (happy) {  // yeux rieurs ^ ^
+            p.setPen(QPen(INK, 2.5, Qt::SolidLine, Qt::RoundCap));
+            p.setBrush(Qt::NoBrush);
+            for (double ex : eyes) {
+                QPainterPath e;
+                e.moveTo(fx + ex - 4.5, ey + 2);
+                e.quadTo(fx + ex, ey - 6, fx + ex + 4.5, ey + 2);
+                p.drawPath(e);
+            }
         } else {
+            double look = looking ? std::sin(at * 0.12) * 3.5 : 0;
             p.setPen(Qt::NoPen);
-            for (double ex : eyes) p.drawEllipse(QRectF(fx + ex - 3.5, ey - 5, 7, 10));
+            for (double ex : eyes) p.drawEllipse(QRectF(fx + ex - 3.5 + look * 0.6, ey - 5, 7, 10));
             p.setBrush(Qt::white);
-            for (double ex : eyes) p.drawEllipse(QRectF(fx + ex - 1 + facing, ey - 3.5, 3, 3));
+            for (double ex : eyes) p.drawEllipse(QRectF(fx + ex - 1 + facing + look, ey - 3.5, 3, 3));
         }
 
         // bouche
         p.setBrush(Qt::NoBrush);
         p.setPen(QPen(INK, 2, Qt::SolidLine, Qt::RoundCap));
         double my = ey + 10;
-        if (dragged || airborne) {
+        if (dragged || airborne || rolling) {
             p.setBrush(INK);
             p.drawEllipse(QRectF(fx - 4, my - 2, 8, 8));
+        } else if (stretching) {  // bâillement
+            p.setBrush(INK);
+            double mh = 3 + 7 * stretchK;
+            p.drawEllipse(QRectF(fx - 4, my - 2, 8, mh));
         } else if (sleeping) {
             p.drawLine(QPointF(fx - 3, my + 1), QPointF(fx + 3, my + 1));
+        } else if (happy) {  // grand sourire
+            QPainterPath mouth;
+            mouth.moveTo(fx - 7, my - 1);
+            mouth.quadTo(fx, my + 9, fx + 7, my - 1);
+            mouth.closeSubpath();
+            p.setBrush(INK);
+            p.drawPath(mouth);
         } else {
             QPainterPath mouth;
             mouth.moveTo(fx - 5, my);
             mouth.quadTo(fx, my + 5, fx + 5, my);
             p.drawPath(mouth);
         }
+        p.restore();
 
         // Zzz
         if (sleeping) {
@@ -788,9 +1269,39 @@ private:
                 p.drawText(QPointF(cx + 30 + kk * 20, body.top() - kk * 40), "z");
             }
         }
+
+        // notes de musique
+        if (dancing) {
+            const char *notes[3] = {"♪", "♫", "♪"};
+            for (int i = 0; i < 3; ++i) {
+                double kk = std::fmod(at * 0.015 + i / 3.0, 1.0);
+                zFont.setPointSizeF(11 + kk * 4);
+                p.setFont(zFont);
+                QColor c = cDark;
+                c.setAlpha(int(255 * (1 - kk)));
+                p.setPen(c);
+                double side = (i % 2) ? 1 : -1;
+                p.drawText(QPointF(cx + side * (38 + kk * 12) - 6, body.top() + 10 - kk * 45), notes[i]);
+            }
+        }
+
+        // cœurs qui s'envolent
+        if (loved) {
+            double prog = (t - heartsStart) / std::max(1.0, heartsUntil - heartsStart);
+            p.setPen(Qt::NoPen);
+            for (int i = 0; i < 3; ++i) {
+                double kk = std::clamp(prog * 1.3 - i * 0.15, 0.0, 1.0);
+                if (kk <= 0) continue;
+                QColor c = HEART;
+                c.setAlpha(int(255 * (1 - kk)));
+                p.setBrush(c);
+                double hx = cx + (i - 1) * 22 + std::sin(kk * 6 + i) * 4;
+                p.drawPath(heartPath(hx, body.top() - 6 - kk * 40, 6 + kk * 3));
+            }
+        }
     }
 
-    void drawStar(QPainter &p, double sx, double sy, double r, double rot) {
+    void drawStar(QPainter &p, double sx, double sy, double r, double rot, const QColor &dark, const QColor &light) {
         QPainterPath path;
         for (int i = 0; i < 8; ++i) {
             double rr = (i % 2 == 0) ? r : r * 0.4;
@@ -802,8 +1313,8 @@ private:
                 path.lineTo(pt);
         }
         path.closeSubpath();
-        p.setPen(QPen(ORANGE_DARK, 1.5));
-        p.setBrush(ORANGE_LIGHT);
+        p.setPen(QPen(dark, 1.5));
+        p.setBrush(light);
         p.drawPath(path);
     }
 
@@ -895,6 +1406,18 @@ private:
     QFont zFont{"Sans", 11};
     QTimer *timer = nullptr;
     double lastTick = now();
+    QSettings settings{"compagnon", "compagnon"};
+    int colorIndex = 0;
+    double animStart = 0;   // valeur de t au début de l'animation en cours
+    double rollStartX = 0;
+    double heartsStart = -1000, heartsUntil = -1000;
+
+    // doubles
+    static inline std::vector<Compagnon *> all;  // tous les compagnons à l'écran
+    const bool isMain;
+    bool inConvo = false;
+    QPointer<Compagnon> partner;     // avec qui il discute
+    QPointer<Compagnon> meetTarget;  // vers qui il marche pour discuter
 
     std::optional<QPoint> dragOffset;
     QPoint pressPos;
@@ -907,7 +1430,7 @@ int main(int argc, char *argv[]) {
 
     QApplication app(argc, argv);
     app.setQuitOnLastWindowClosed(false);
-    Compagnon c;
-    c.show();
+    auto *c = new Compagnon;  // détruit avec deleteLater() ; l'appli s'arrête avec le dernier
+    c->show();
     return app.exec();
 }

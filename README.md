@@ -8,10 +8,29 @@ Une petite boule orange qui se balade sur ton bureau Linux.
 - Elle s'arrête, saute, fait la sieste et te parle de temps en temps.
 - **Clic gauche** : elle te dit quelque chose.
 - **Glisser-déposer** : attrape-la et lance-la, elle rebondit !
-- **Clic droit** : menu (dodo, grimper, suivre la souris, rester par terre, quitter…).
+- **Clic droit** : menu (animations, couleur, doubles, dodo, grimper, suivre la souris…).
 
-Elle est écrite en C++ avec Qt 6 et consomme environ 1 % d'un cœur de CPU : elle
-ralentit sa cadence quand elle ne fait rien.
+### Animations
+
+Il danse (avec des notes de musique), fait coucou, des roulades, s'étire et bâille au
+réveil, regarde autour de lui et envoie des cœurs quand tu lui fais un câlin.
+
+![Les animations et les couleurs](docs/animations.png)
+
+### Couleurs
+
+Orange, bleu, vert, violet, rose, jaune, menthe, gris… ou **arc-en-ciel**, qui change
+doucement de teinte. La couleur choisie est gardée d'une session à l'autre.
+
+### Les doubles
+
+Menu **« Fais un double ! »** (et de temps en temps, il se dédouble tout seul) : un
+nouveau compagnon d'une autre couleur est éjecté à côté de lui. Les doubles se
+cherchent, discutent ensemble, puis dansent, se font un câlin ou sautent de joie. Ils
+réagissent aussi quand tu en lances un. Jusqu'à 8 compagnons en même temps.
+
+Elle est écrite en C++ avec Qt 6 et consomme environ 1 % d'un cœur de CPU (par compagnon) :
+elle ralentit sa cadence quand elle ne fait rien.
 
 ## Installation
 
