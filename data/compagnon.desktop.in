@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Compagnon
+GenericName=Compagnon de bureau
+Comment=Une petite boule orange qui se balade sur ton bureau
+Exec=@CMAKE_INSTALL_FULL_BINDIR@/compagnon
+Icon=compagnon
+Terminal=false
+Categories=Game;Amusement;
+Keywords=compagnon;mascotte;pet;
