@@ -348,7 +348,7 @@ int randint(int a, int b) { return std::uniform_int_distribution<int>(a, b)(rng(
 const QString &choice(const QStringList &l) { return l[randint(0, int(l.size()) - 1)]; }
 
 // Temps de lecture d'une bulle (s) : assez pour lire tranquillement, selon la longueur.
-double readTime(const QString &text) { return std::clamp(1.8 + text.size() * 0.075, 2.0, 10.0); }
+double readTime(const QString &text) { return std::clamp(2.8 + text.size() * 0.11, 3.5, 14.0); }
 
 double now() {
     using namespace std::chrono;
@@ -559,7 +559,8 @@ private:
 
 enum class State { Idle, Walk, Sleep, Air, Thrown, Drag, Dance, Wave, Roll, Stretch, Look,
                    Spin, Laugh, Sneeze, Meditate, Tap, Juggle, Hiccup, Gum, Shiver, Butterfly, Read,
-                   Lift, Soap, Cookie, Peek, Telescope, Think };
+                   Lift, Soap, Cookie, Peek, Telescope, Think,
+                   Yoyo, Rope, Guitar, Paint, Water, Selfie };
 
 // ----------------------------------------------------------------- les doubles
 constexpr int MAX_CLONES = 8;  // chaque double coûte ~1 % de CPU
@@ -1261,6 +1262,44 @@ private:
         say(choice({"Hmm... laisse-moi réfléchir.", "Hmmm...", "Une seconde, je réfléchis."}), 2);
     }
 
+    void yoyo() {
+        setState(State::Yoyo, 5);
+        animStep = 0;
+        say(choice({"Regarde mon yo-yo !", "Monte, descend, monte, descend...", "Je suis le roi du yo-yo."}), 2);
+    }
+
+    void jumpRope() {
+        if (surface != Surface::Floor || !onGround()) return;
+        setState(State::Rope, 4.5);
+        animStep = 0;
+        say(choice({"Corde à sauter !", "Un, deux, trois, nous irons au bois...", "Hop, hop, hop !"}), 2);
+    }
+
+    void guitar() {
+        setState(State::Guitar, 5.5);
+        say(choice({"♪ Une chanson pour toi ! ♪", "♪ La la la... ♪", "Un petit concert ?", "Écoute ce solo !"}), 2.5);
+    }
+
+    void paint() {
+        if (surface != Surface::Floor || !onGround()) return;
+        setState(State::Paint, 7);
+        animStep = 0;
+        say(choice({"Je vais peindre un tableau.", "Un peu d'art !", "Ne regarde pas avant la fin !"}), 2);
+    }
+
+    void waterFlower() {
+        if (surface != Surface::Floor || !onGround()) return;
+        setState(State::Water, 6);
+        animStep = 0;
+        say(choice({"J'arrose ma petite plante.", "Pousse, pousse, petite graine !", "Un peu d'eau, et hop !"}), 2);
+    }
+
+    void selfie() {
+        setState(State::Selfie, 4);
+        animStep = 0;
+        say(choice({"Un petit selfie !", "Souriez !", "Pour mon profil !"}), 1.8);
+    }
+
     // Position du papillon (repère du perso) à l'instant at de l'animation.
     QPointF butterflyPos(double at, double cx, double top) const {
         const double s = butterflySeed;
@@ -1389,7 +1428,9 @@ private:
                  state == State::Gum || state == State::Shiver || state == State::Butterfly ||
                  state == State::Read || state == State::Lift || state == State::Soap ||
                  state == State::Cookie || state == State::Peek || state == State::Telescope ||
-                 state == State::Think || t < heartsUntil)
+                 state == State::Think || state == State::Yoyo || state == State::Rope ||
+                 state == State::Guitar || state == State::Paint || state == State::Water ||
+                 state == State::Selfie || t < heartsUntil)
             fps = FPS_WALK;
         else if (state == State::Sleep)
             fps = FPS_SLEEP;
@@ -1445,8 +1486,14 @@ private:
                 walkTo(tx, false);
                 return;
             }
-            if (random01() < 0.14) {  // une des animations les plus récentes
-                switch (randint(0, 5)) {
+            if (random01() < 0.2) {  // une des animations les plus récentes
+                switch (randint(0, 11)) {
+                    case 6: yoyo(); break;
+                    case 7: jumpRope(); break;
+                    case 8: guitar(); break;
+                    case 9: paint(); break;
+                    case 10: waterFlower(); break;
+                    case 11: selfie(); break;
                     case 0: lift(); break;
                     case 1: soapBubbles(); break;
                     case 2: eatCookie(); break;
@@ -1512,8 +1559,11 @@ private:
             }
         } else {
             const QStringList &ici = surface == Surface::Ceiling ? PHRASES_PLAFOND : PHRASES_MUR;
-            if (random01() < 0.07) {
-                switch (randint(0, 3)) {
+            if (random01() < 0.1) {
+                switch (randint(0, 6)) {
+                    case 4: yoyo(); break;
+                    case 5: selfie(); break;
+                    case 6: guitar(); break;
                     case 0: eatCookie(); break;
                     case 1: peekaboo(); break;
                     case 2: soapBubbles(); break;
@@ -1823,6 +1873,22 @@ private:
                             "La Lune est à 384 400 km. Coucou la Lune !",
                             "Je crois qu'un extraterrestre me fait coucou !",
                             "Jupiter est si grande qu'on pourrait y ranger plus de 1 300 Terres !"}), 3);
+            } else if (state == State::Yoyo && animStep == 0 && at >= 110) {
+                animStep = 1;
+                say("Et le tour du monde !", 2);
+            } else if (state == State::Paint && animStep == 0 && at >= 240) {
+                animStep = 1;
+                squash = -0.2;
+                say(choice({"Ta-da ! Mon chef-d'œuvre !", "Je l'appelle « Paysage n° 1 ».", "On dirait un vrai musée !"}), 3);
+            } else if (state == State::Water && animStep == 0 && at >= 170) {
+                animStep = 1;
+                say(choice({"Elle a poussé !", "Regarde comme elle est belle !", "Une jolie fleur, rien que pour toi."}), 3);
+            } else if (state == State::Selfie && (animStep == 0 ? at >= 50 : animStep == 1 && at >= 110)) {
+                ++animStep;
+                say(animStep == 1 ? "Clic !" : choice({"Encore une ! Clic !", "Parfait, je la garde.", "Trop beau !"}), 1.5);
+            } else if (state == State::Rope && animStep == 0 && at >= 150) {
+                animStep = 1;
+                say(choice({"Ouf, je suis en forme !", "Cent sauts ! Enfin, presque.", "Je suis tout essoufflé."}), 2.5);
             } else if (state == State::Think && animStep == 0 && at >= 120) {
                 animStep = 1;
                 squash = -0.2;
@@ -2005,6 +2071,15 @@ private:
         QAction *aTelescope = anim->addAction("Regarde les étoiles");
         QAction *aThink = anim->addAction("Réfléchit");
         aTelescope->setEnabled(floor);
+        QAction *aYoyo = anim->addAction("Yo-yo");
+        QAction *aRope = anim->addAction("Corde à sauter");
+        QAction *aGuitar = anim->addAction("Joue de la guitare");
+        QAction *aPaint = anim->addAction("Peint un tableau");
+        QAction *aWater = anim->addAction("Arrose une fleur");
+        QAction *aSelfie = anim->addAction("Fait un selfie");
+        aRope->setEnabled(floor);
+        aPaint->setEnabled(floor);
+        aWater->setEnabled(floor);
         QAction *aOutfit = anim->addAction("Change de tenue");
         aFlip->setEnabled(floor);
         aMeditate->setEnabled(floor);
@@ -2169,6 +2244,21 @@ private:
             telescope();
         } else if (a == aThink) {
             think();
+        } else if (a == aYoyo) {
+            yoyo();
+        } else if (a == aRope) {
+            follow = false;
+            jumpRope();
+        } else if (a == aGuitar) {
+            guitar();
+        } else if (a == aPaint) {
+            follow = false;
+            paint();
+        } else if (a == aWater) {
+            follow = false;
+            waterFlower();
+        } else if (a == aSelfie) {
+            selfie();
         } else if (a == aOutfit) {
             spin(true);
         } else if (a == aSpell) {
@@ -2327,7 +2417,7 @@ private:
         facing = o->x > x ? 1 : -1;
         o->facing = -facing;
         double len = 5;
-        for (const QString &l : DIALOGUES[di].lines) len += readTime(l) + 0.9;
+        for (const QString &l : DIALOGUES[di].lines) len += readTime(l) + 1.5;
         for (Compagnon *c : {this, o}) {
             c->targetU.reset();
             c->cornerOnArrive = false;
@@ -2348,7 +2438,7 @@ private:
         Compagnon *other = (i % 2 == 0) ? o : this;
         QString line = d.lines[i];
         line.replace("{moi}", sp->colorName()).replace("{toi}", other->colorName());
-        const double dur = readTime(line) + 0.4;  // le temps de lire, puis l'autre répond
+        const double dur = readTime(line) + 1.0;  // le temps de lire, puis l'autre répond
         sp->say(line, dur);
         sp->squash = 0.15;
         for (Compagnon *c : {sp, other})  // ils restent là jusqu'à la fin de la réplique
@@ -2427,10 +2517,18 @@ private:
         const bool peeking = state == State::Peek;
         const bool stargazing = state == State::Telescope;
         const bool thinking = state == State::Think;
+        const bool yoyoing = state == State::Yoyo;
+        const bool roping = state == State::Rope;
+        const bool playing = state == State::Guitar;
+        const bool painting = state == State::Paint;
+        const bool watering = state == State::Water;
+        const bool selfieing = state == State::Selfie;
         const bool airborne = !onGround() && !dragged;
         const bool loved = t < heartsUntil;
         const double at = t - animStart;  // temps écoulé dans l'animation (pas de 1/40 s)
         const double hicK = hiccuping && at >= 10 && at < 130 ? std::max(0.0, 1 - std::fmod(at - 10, 30) / 7.0) : 0;
+        const double ropePh = roping ? at * 2 * M_PI / 22 : 0;  // tour de corde
+        const double ropeHop = roping ? std::max(0.0, std::cos(ropePh)) * 9 : 0;
 
         QColor cBody, cDark, cLight;
         colors(cBody, cDark, cLight);
@@ -2489,6 +2587,12 @@ private:
             p.translate(std::sin(at * 2.6) * 1.6, 0);
         } else if (hiccuping) {  // petit sursaut à chaque « hic »
             p.translate(0, -hicK * 6);
+        } else if (roping) {  // saute par-dessus la corde
+            p.translate(0, -ropeHop);
+        } else if (playing) {  // il dodeline de la tête en rythme
+            p.translate(cx, base);
+            p.rotate(std::sin(at * 0.16) * 4);
+            p.translate(-cx, -base);
         }
         if (flipping && airborne) {  // salto : un tour complet autour du centre du corps
             double c = base - legsH - 26;
@@ -2630,6 +2734,8 @@ private:
 
         const double eyes[2] = {-11, 11};
         const bool happy = dancing || waving || loved || laughing || (peeking && at >= 44) || (thinking && at >= 120) ||
+                           playing || (painting && at >= 240) || (watering && at >= 170) ||
+                           (selfieing && ((at >= 44 && at < 70) || (at >= 104 && at < 130))) ||
                            (eating && at >= 120);
         const bool eyesShut = meditating || (sneezing && at >= 40 && at < 66) || (shivering && std::fmod(at, 40) < 22);
         p.setBrush(INK);
@@ -2681,6 +2787,15 @@ private:
             double lx = 0, ly = 0;
             if (looking) {
                 lx = std::sin(at * 0.12) * 3.5;
+            } else if (yoyoing) {  // il suit son yo-yo
+                lx = facing * 2;
+                ly = 2.2;
+            } else if (painting || watering) {  // il regarde son œuvre
+                lx = facing * 2.8;
+                ly = 0.8;
+            } else if (selfieing) {  // il regarde son téléphone
+                lx = facing * 2.4;
+                ly = -2;
             } else if (thinking) {  // regard en l'air, vers sa bulle de pensée
                 lx = facing * 2.2;
                 ly = -2.6;
@@ -2793,6 +2908,99 @@ private:
                 const double blob[6][3] = {{0, 3, 6}, {-14, -2, 4}, {13, -1, 4.5}, {-6, -9, 3}, {8, 10, 3}, {-20, 6, 2.5}};
                 for (auto &b : blob) p.drawEllipse(QPointF(fx + b[0], my + b[1]), b[2], b[2] * 0.8);
             }
+        }
+
+        // un bras (bras dessiné comme un trait épais, contour foncé)
+        auto arm = [&](QPointF sh, QPointF hd) {
+            p.setPen(QPen(cDark, 10, Qt::SolidLine, Qt::RoundCap));
+            p.drawLine(sh, hd);
+            p.setPen(QPen(cBody, 6.5, Qt::SolidLine, Qt::RoundCap));
+            p.drawLine(sh, hd);
+        };
+        const QPointF shoulderF(cx + facing * (bw / 2 - 6), body.top() + bh * 0.6);  // épaule de devant
+        const QPointF shoulderB(cx - facing * (bw / 2 - 6), body.top() + bh * 0.6);
+
+        // yo-yo : il monte et descend, puis fait le tour du monde
+        if (yoyoing) {
+            const QPointF hand = shoulderF + QPointF(facing * 13, 2 + std::sin(at * 0.18) * 2);
+            arm(shoulderF, hand);
+            QPointF yo;
+            if (at >= 110 && at < 150) {  // tour du monde
+                const double a = (at - 110) / 40.0 * 2 * M_PI;
+                yo = hand + QPointF(facing * std::sin(a) * 30, std::cos(a) * 30);
+            } else {
+                yo = hand + QPointF(0, 8 + 32 * std::abs(std::sin(at * 0.09)));
+            }
+            p.setPen(QPen(QColor(90, 90, 90), 0.9));
+            p.drawLine(hand, yo);
+            p.save();
+            p.translate(yo);
+            p.rotate(at * 25);
+            p.setPen(QPen(QColor(120, 20, 40), 1.4));
+            p.setBrush(QColor(220, 50, 80));
+            p.drawEllipse(QPointF(0, 0), 5.5, 5.5);
+            p.setPen(QPen(QColor(255, 220, 230), 1.2));
+            p.drawLine(QPointF(-4, 0), QPointF(4, 0));
+            p.restore();
+        }
+
+        // corde à sauter : elle passe sous ses pieds quand il est en l'air
+        if (roping) {
+            const QPointF hl(cx - (bw / 2 + 6), body.top() + bh * 0.65), hr(cx + (bw / 2 + 6), body.top() + bh * 0.65);
+            arm(QPointF(cx - (bw / 2 - 6), body.top() + bh * 0.6), hl);
+            arm(QPointF(cx + (bw / 2 - 6), body.top() + bh * 0.6), hr);
+            const double mid = (body.top() + base) / 2;
+            const double reach = (base + 18 - mid);
+            const QPointF ctrl(cx, mid + std::cos(ropePh) * reach * 1.6);
+            QPainterPath rope;
+            rope.moveTo(hl);
+            rope.quadTo(ctrl, hr);
+            p.setPen(QPen(QColor(60, 140, 220), 2, Qt::SolidLine, Qt::RoundCap));
+            p.setBrush(Qt::NoBrush);
+            if (std::sin(ropePh) < 0 || std::cos(ropePh) > 0.3) p.drawPath(rope);  // devant lui (sinon caché derrière)
+            p.setPen(QPen(QColor(150, 90, 40), 3.5, Qt::SolidLine, Qt::RoundCap));
+            p.drawLine(hl + QPointF(0, -3), hl + QPointF(0, 4));
+            p.drawLine(hr + QPointF(0, -3), hr + QPointF(0, 4));
+        }
+
+        // guitare
+        if (playing) {
+            const QPointF c(cx + facing * 2, body.bottom() - 9);
+            p.save();
+            p.translate(c);
+            p.rotate(-facing * 22);
+            // manche
+            p.setPen(QPen(QColor(90, 55, 25), 1.5));
+            p.setBrush(QColor(120, 75, 35));
+            p.drawRect(QRectF(facing > 0 ? 8 : -40, -2.5, 32, 5));
+            p.drawRoundedRect(QRectF(facing > 0 ? 38 : -45, -4, 7, 8), 2, 2);
+            // caisse
+            p.setPen(QPen(QColor(130, 70, 20), 1.6));
+            p.setBrush(QColor(230, 150, 60));
+            p.drawEllipse(QPointF(-facing * 5, 0), 11, 10);
+            p.drawEllipse(QPointF(facing * 5, 0), 8, 7.5);
+            p.setBrush(QColor(70, 40, 15));
+            p.setPen(Qt::NoPen);
+            p.drawEllipse(QPointF(facing * 1, 0), 3.2, 3.2);
+            p.setPen(QPen(QColor(240, 240, 230), 0.6));
+            for (int i = -1; i <= 1; ++i)
+                p.drawLine(QPointF(-facing * 10, i * 1.3), QPointF(facing * 44, i * 1.3));
+            p.restore();
+            // main qui gratte les cordes, main qui tient le manche
+            arm(shoulderB, c + QPointF(-facing * 4, -2 + std::sin(at * 0.9) * 4));
+            arm(shoulderF, c + QPointF(facing * 26, -12));
+        }
+
+        // selfie : téléphone tendu, puis flash
+        if (selfieing) {
+            const QPointF hand = QPointF(cx + facing * 34, body.top() - 6);
+            arm(shoulderF, hand);
+            p.setPen(QPen(QColor(20, 20, 25), 1.5));
+            p.setBrush(QColor(45, 45, 55));
+            p.drawRoundedRect(QRectF(hand.x() - 5, hand.y() - 13, 10, 17), 2.5, 2.5);
+            p.setPen(Qt::NoPen);
+            p.setBrush(QColor(150, 200, 255));
+            p.drawEllipse(QPointF(hand.x(), hand.y() - 9), 1.6, 1.6);
         }
 
         // haltères : il les monte au-dessus de sa tête et les redescend
@@ -2973,6 +3181,123 @@ private:
         }
         p.restore();
 
+        // chevalet et tableau qui se remplit petit à petit
+        if (painting) {
+            const double ex = cx + facing * 52, k = std::min(1.0, at / 230.0);
+            p.setPen(QPen(QColor(120, 80, 40), 2.2, Qt::SolidLine, Qt::RoundCap));
+            p.drawLine(QPointF(ex - 12, base), QPointF(ex - 2, base - 62));
+            p.drawLine(QPointF(ex + 12, base), QPointF(ex + 2, base - 62));
+            p.drawLine(QPointF(ex, base - 2), QPointF(ex, base - 40));
+            const QRectF cv(ex - 17, base - 66, 34, 28);
+            p.setPen(QPen(QColor(140, 100, 60), 2));
+            p.setBrush(QColor(252, 250, 240));
+            p.drawRect(cv);
+            p.save();
+            p.setClipRect(cv.adjusted(1, 1, -1, -1));
+            p.setPen(Qt::NoPen);
+            if (k > 0.1) {  // ciel
+                p.setBrush(QColor(150, 205, 250));
+                p.drawRect(QRectF(cv.left(), cv.top(), cv.width() * std::min(1.0, (k - 0.1) * 4), cv.height()));
+            }
+            if (k > 0.35) {  // soleil
+                p.setBrush(QColor(255, 210, 50));
+                p.drawEllipse(QPointF(cv.right() - 8, cv.top() + 8), 5 * std::min(1.0, (k - 0.35) * 5), 5 * std::min(1.0, (k - 0.35) * 5));
+            }
+            if (k > 0.5) {  // colline
+                p.setBrush(QColor(90, 180, 80));
+                p.drawEllipse(QPointF(cv.left() + 10, cv.bottom() + 6), 26 * std::min(1.0, (k - 0.5) * 4), 14);
+            }
+            if (k > 0.75) {  // petite maison
+                const double hx = cv.left() + 22, hy = cv.bottom() - 9;
+                p.setBrush(QColor(230, 90, 70));
+                p.drawRect(QRectF(hx - 4, hy - 4, 8, 7));
+                QPolygonF roof;
+                roof << QPointF(hx - 6, hy - 4) << QPointF(hx, hy - 9) << QPointF(hx + 6, hy - 4);
+                p.setBrush(QColor(140, 60, 40));
+                p.drawPolygon(roof);
+            }
+            p.restore();
+            if (at < 240) {  // le pinceau qui tamponne la toile
+                const QPointF tip(cv.left() + 8 + std::fmod(at * 0.6, 20), cv.center().y() + std::sin(at * 0.35) * 7);
+                const QPointF sh(cx + facing * (bw / 2 - 6), body.top() + bh * 0.6);
+                const QPointF hand = sh + (tip - sh) * 0.55;
+                p.setPen(QPen(cDark, 10, Qt::SolidLine, Qt::RoundCap));
+                p.drawLine(sh, hand);
+                p.setPen(QPen(cBody, 6.5, Qt::SolidLine, Qt::RoundCap));
+                p.drawLine(sh, hand);
+                p.setPen(QPen(QColor(150, 100, 50), 2, Qt::SolidLine, Qt::RoundCap));
+                p.drawLine(hand, tip);
+                p.setPen(Qt::NoPen);
+                p.setBrush(QColor::fromHsv(int(at * 3) % 360, 200, 230));
+                p.drawEllipse(tip, 2, 2);
+            }
+        }
+
+        // pot de fleur : la plante pousse pendant qu'il l'arrose
+        if (watering) {
+            const double px = cx + facing * 46, k = std::min(1.0, at / 160.0);
+            const double stem = 6 + k * 24;
+            p.setPen(QPen(QColor(60, 140, 60), 2.2, Qt::SolidLine, Qt::RoundCap));
+            p.drawLine(QPointF(px, base - 12), QPointF(px, base - 12 - stem));
+            p.setPen(Qt::NoPen);
+            p.setBrush(QColor(80, 170, 80));
+            if (k > 0.3) {
+                p.drawEllipse(QPointF(px - 4, base - 18 - stem * 0.3), 4, 2);
+                p.drawEllipse(QPointF(px + 4, base - 20 - stem * 0.45), 4, 2);
+            }
+            if (k > 0.6) {  // la fleur s'ouvre
+                const double fr = (k - 0.6) / 0.4 * 4.5;
+                const QPointF f(px, base - 12 - stem);
+                p.setBrush(QColor(240, 90, 140));
+                for (int i = 0; i < 5; ++i) {
+                    const double a = i * 2 * M_PI / 5 + at * 0.01;
+                    p.drawEllipse(f + QPointF(std::cos(a), std::sin(a)) * fr, fr * 0.8, fr * 0.8);
+                }
+                p.setBrush(QColor(255, 210, 60));
+                p.drawEllipse(f, fr * 0.55, fr * 0.55);
+            }
+            QPolygonF pot;
+            pot << QPointF(px - 9, base - 12) << QPointF(px + 9, base - 12) << QPointF(px + 7, base) << QPointF(px - 7, base);
+            p.setPen(QPen(QColor(150, 70, 40), 1.5));
+            p.setBrush(QColor(205, 105, 60));
+            p.drawPolygon(pot);
+            if (at < 170) {  // l'arrosoir, penché au-dessus du pot, et les gouttes
+                const QPointF can(cx + facing * 30, body.top() + 4);
+                const QPointF sh(cx + facing * (bw / 2 - 6), body.top() + bh * 0.6);
+                p.setPen(QPen(cDark, 10, Qt::SolidLine, Qt::RoundCap));
+                p.drawLine(sh, can);
+                p.setPen(QPen(cBody, 6.5, Qt::SolidLine, Qt::RoundCap));
+                p.drawLine(sh, can);
+                p.save();
+                p.translate(can);
+                p.rotate(facing * 25);
+                p.setPen(QPen(QColor(40, 110, 90), 1.5));
+                p.setBrush(QColor(70, 170, 140));
+                p.drawRoundedRect(QRectF(-6, -6, 14, 12), 3, 3);
+                p.drawLine(QPointF(facing * 7, 2), QPointF(facing * 17, -5));
+                p.restore();
+                const QPointF spout = can + QPointF(facing * 15, 0);
+                p.setPen(Qt::NoPen);
+                p.setBrush(QColor(120, 190, 250, 210));
+                for (int i = 0; i < 4; ++i) {
+                    const double kk = std::fmod(at * 0.04 + i / 4.0, 1.0);
+                    p.drawEllipse(spout + (QPointF(px, base - 14) - spout) * kk, 1.4, 2);
+                }
+            }
+        }
+
+        // flash de l'appareil photo
+        if (selfieing && ((at >= 44 && at < 58) || (at >= 104 && at < 118))) {
+            const double kk = std::fmod(at - 44, 60) / 14.0;
+            const QPointF f(cx + facing * 34, body.top() - 14);
+            QRadialGradient g(f, 20 + kk * 30);
+            g.setColorAt(0, QColor(255, 255, 255, int(230 * (1 - kk))));
+            g.setColorAt(1, QColor(255, 255, 255, 0));
+            p.setPen(Qt::NoPen);
+            p.setBrush(g);
+            p.drawEllipse(f, 20 + kk * 30, 20 + kk * 30);
+        }
+
         // bulles de pensée, puis l'idée !
         if (thinking) {
             const QPointF c(cx + facing * 42, body.top() - 38);
@@ -3140,7 +3465,7 @@ private:
         }
 
         // notes de musique (en dansant, ou doucement avec le casque)
-        if (dancing || (hat == HAT_CASQUE && !sleeping && !dragged)) {
+        if (dancing || playing || (hat == HAT_CASQUE && !sleeping && !dragged)) {
             const char *notes[3] = {"♪", "♫", "♪"};
             for (int i = 0; i < 3; ++i) {
                 double kk = std::fmod(at * 0.015 + i / 3.0, 1.0);

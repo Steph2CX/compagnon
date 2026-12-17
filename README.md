@@ -45,6 +45,12 @@ réfléchit jusqu'à ce qu'une ampoule s'allume (« Eurêka ! »).
 
 ![Haltères, bulles de savon, cookie, coucou, étoiles, réflexion](docs/animations4.png)
 
+Il joue aussi au yo-yo (avec le « tour du monde »), saute à la corde, gratte la guitare,
+peint un tableau sur son chevalet, arrose une fleur qui pousse sous tes yeux et se prend
+en selfie.
+
+![Yo-yo, corde à sauter, guitare, peinture, fleur, selfie](docs/animations5.png)
+
 C'est aussi un petit savant : il récite des formules (« E = mc² ! Merci Albert. »,
 « e^(iπ) + 1 = 0 »), des chiffres sur la nature et des citations célèbres, surtout
 quand il lit. Ses doubles en discutent entre eux.
