@@ -14,7 +14,7 @@ jobs:
   linux:
     runs-on: ubuntu-22.04   # glibc 2.35 : l'AppImage marche sur les distributions récentes
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Dépendances
         run: |
@@ -45,15 +45,15 @@ jobs:
             -i AppDir/usr/share/icons/hicolor/scalable/apps/compagnon.svg
           mv Compagnon*.AppImage Compagnon-Linux-x86_64.AppImage
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         with:
           name: linux
           path: Compagnon-Linux-x86_64.AppImage
 
   macos:
-    runs-on: macos-14
+    runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Qt 6 (universel arm64 + x86_64)
         uses: jurplel/install-qt-action@v4
@@ -78,7 +78,7 @@ jobs:
           ln -s /Applications dmg/Applications
           hdiutil create -volname Compagnon -srcfolder dmg -format UDZO Compagnon-macOS.dmg
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         with:
           name: macos
           path: Compagnon-macOS.dmg
@@ -88,7 +88,7 @@ jobs:
     needs: [linux, macos]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v5
         with:
           merge-multiple: true
       - uses: softprops/action-gh-release@v2
