@@ -51,7 +51,7 @@ jobs:
           path: Compagnon-Linux-x86_64.AppImage
 
   macos:
-    runs-on: macos-latest
+    runs-on: macos-15-intel   # app universelle : marche aussi sur Apple Silicon
     steps:
       - uses: actions/checkout@v5
 
