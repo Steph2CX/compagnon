@@ -1,4 +1,4 @@
-// Compagnon de bureau : une petite boule orange qui se balade sur ton bureau Linux.
+// Compagnon de bureau : une petite boule orange qui se balade sur ton bureau (Linux, macOS).
 //
 //   - Elle marche en bas de l'écran, grimpe aux murs, marche au plafond,
 //     s'arrête, saute, fait la sieste...
@@ -355,6 +355,22 @@ double now() {
     return duration<double>(steady_clock::now().time_since_epoch()).count();
 }
 
+#ifdef Q_OS_MACOS
+// macOS : pas de X11. La zone cliquable est gérée par compagnon_mac.mm (la fenêtre
+// ignore la souris quand le curseur n'est pas sur le perso ou sa bulle).
+}  // namespace
+void macSetupWindow(WId win, bool mainWindow);
+void macSetIgnoresMouse(WId win, bool ignore);
+namespace {
+struct InputShape {
+    void set(WId, const std::vector<QRect> &, double) const {}
+};
+const InputShape &inputShape() {
+    static InputShape s;
+    return s;
+}
+void hideFromTaskbar(WId) {}
+#else
 // Zone cliquable de la fenêtre (forme d'entrée X11), chargée à l'exécution pour ne pas
 // dépendre des paquets de développement de xcb-shape. Sans elle, tout marche quand même.
 struct XcbRect {
@@ -452,6 +468,7 @@ void hideFromTaskbar(WId win) {
     msg(0, atom("_NET_WM_STATE_DEMANDS_ATTENTION"), 0);
     flush(c);
 }
+#endif  // Q_OS_MACOS
 
 // Session Wayland ? (le programme passe quand même par XWayland pour placer sa fenêtre)
 bool ON_WAYLAND = false;
@@ -656,6 +673,23 @@ public:
         setWindowFlags(Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint | Qt::Tool);
         setAttribute(Qt::WA_TranslucentBackground);
         setAttribute(Qt::WA_ShowWithoutActivating);
+#ifdef Q_OS_MACOS
+        setAttribute(Qt::WA_MacAlwaysShowToolWindow);  // ne pas disparaître quand l'appli perd le focus
+        // Clics à travers les parties transparentes : on regarde où est le curseur.
+        auto *hover = new QTimer(this);
+        connect(hover, &QTimer::timeout, this, [this] {
+            if (!isVisible()) return;
+            const QPoint lp = mapFromGlobal(QCursor::pos());
+            bool inside = dragOffset.has_value() || (QApplication::mouseButtons() != Qt::NoButton && macMouseInside);
+            for (const QRect &r : lastInputZone) inside = inside || r.contains(lp);
+            if (inside != macMouseInside || !macMouseInit) {
+                macSetIgnoresMouse(winId(), !inside);
+                macMouseInside = inside;
+                macMouseInit = true;
+            }
+        });
+        hover->start(30);
+#endif
         zFont.setBold(true);
         bubbleFont.setBold(true);
         all.push_back(this);
@@ -792,6 +826,10 @@ protected:
     // ------------------------------------------------------------------ dessin
     void showEvent(QShowEvent *e) override {
         QWidget::showEvent(e);
+#ifdef Q_OS_MACOS
+        macSetupWindow(winId(), isMain);
+        macMouseInit = false;
+#endif
         if (!isMain) {  // une seule icône dans la barre des tâches : celle du compagnon principal
             QPointer<Compagnon> self = this;
             for (int ms : {0, 300, 1500})
@@ -4784,6 +4822,7 @@ private:
     int costume = 0;
     double spellStart = -1000;
     std::vector<QRect> lastInputZone;  // dernière zone cliquable envoyée à X11
+    bool macMouseInside = false, macMouseInit = false;  // macOS : la fenêtre prend-elle la souris ?
     // virage en cours
     bool turning = false;
     QPointF turnA, turnB, turnP1, turnP2, turnC;   // départ, arrivée, début/fin de l'arc, centre

@@ -1,6 +1,6 @@
 # Compagnon
 
-Une petite boule orange qui se balade sur ton bureau Linux.
+Une petite boule orange qui se balade sur ton bureau Linux ou macOS.
 
 ![Compagnon au sol, au plafond et sur les murs](docs/apercu.png)
 
@@ -154,6 +154,22 @@ Elle apparaît ensuite dans la catégorie **Jeux** du menu des applications.
 mkdir -p ~/.config/autostart
 cp ~/.local/share/applications/compagnon.desktop ~/.config/autostart/
 ```
+
+### macOS
+
+Dépendances : Qt 6 et CMake via [Homebrew](https://brew.sh) (`brew install qt cmake`).
+
+```bash
+cmake -B build -DCMAKE_PREFIX_PATH=$(brew --prefix qt)
+cmake --build build
+$(brew --prefix qt)/bin/macdeployqt build/Compagnon.app   # appli autonome
+codesign --force --deep --sign - build/Compagnon.app
+ditto build/Compagnon.app /Applications/Compagnon.app
+```
+
+Le compagnon apparaît sur tous les bureaux (Spaces), même au-dessus des applis en plein
+écran. Pour « Pousse vraiment ma souris », autorise Compagnon dans Réglages Système →
+Confidentialité et sécurité → Accessibilité.
 
 ## Wayland
 
