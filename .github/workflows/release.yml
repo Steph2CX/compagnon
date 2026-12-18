@@ -1,0 +1,99 @@
+name: Versions compilées
+
+# Une étiquette v* (ex. v1.0) compile Linux + macOS et publie une Release.
+# « Run workflow » (à la main) compile seulement, sans publier.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  linux:
+    runs-on: ubuntu-22.04   # glibc 2.35 : l'AppImage marche sur les distributions récentes
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Dépendances
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qt6-base-dev qt6-wayland libqt6dbus6 libgl1-mesa-dev \
+            libxkbcommon-x11-0 libxcb-cursor0 libxcb-shape0 libfuse2 cmake build-essential file
+
+      - name: Compilation
+        run: |
+          cmake -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
+          cmake --build build -j
+          DESTDIR=$PWD/AppDir cmake --install build
+          # Dans l'AppImage, le .desktop doit lancer le programme par son nom.
+          sed -i 's|^Exec=.*|Exec=compagnon|' AppDir/usr/share/applications/compagnon.desktop
+
+      - name: AppImage
+        run: |
+          base=https://github.com/linuxdeploy
+          wget -q $base/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage
+          wget -q $base/linuxdeploy-plugin-qt/releases/download/continuous/linuxdeploy-plugin-qt-x86_64.AppImage
+          chmod +x linuxdeploy*.AppImage
+          export QMAKE=/usr/lib/qt6/bin/qmake
+          export EXTRA_PLATFORM_PLUGINS="libqwayland-generic.so;libqwayland-egl.so"
+          export EXTRA_QT_PLUGINS="waylandcompositor;wayland-shell-integration;wayland-decoration-client;wayland-graphics-integration-client"
+          export LINUXDEPLOY_OUTPUT_VERSION="${GITHUB_REF_NAME}"
+          ./linuxdeploy-x86_64.AppImage --appdir AppDir --plugin qt --output appimage \
+            -d AppDir/usr/share/applications/compagnon.desktop \
+            -i AppDir/usr/share/icons/hicolor/scalable/apps/compagnon.svg
+          mv Compagnon*.AppImage Compagnon-Linux-x86_64.AppImage
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: Compagnon-Linux-x86_64.AppImage
+
+  macos:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Qt 6 (universel arm64 + x86_64)
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.8.*'
+          cache: true
+
+      - name: Compilation
+        run: |
+          cmake -B build -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0
+          cmake --build build -j
+          macdeployqt build/Compagnon.app
+          codesign --force --deep --sign - build/Compagnon.app
+          lipo -info build/Compagnon.app/Contents/MacOS/Compagnon
+
+      - name: Image disque
+        run: |
+          mkdir dmg
+          ditto build/Compagnon.app dmg/Compagnon.app
+          ln -s /Applications dmg/Applications
+          hdiutil create -volname Compagnon -srcfolder dmg -format UDZO Compagnon-macOS.dmg
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos
+          path: Compagnon-macOS.dmg
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [linux, macos]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            Compagnon-Linux-x86_64.AppImage
+            Compagnon-macOS.dmg
+          generate_release_notes: true
