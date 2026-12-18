@@ -130,7 +130,20 @@ elle ralentit sa cadence quand elle ne fait rien. Sa fenêtre ne bloque pas les 
 seuls le compagnon et sa bulle sont cliquables, le reste laisse passer la souris vers
 les fenêtres en dessous.
 
-## Installation
+## Télécharger
+
+Des versions prêtes à l'emploi sont sur la page
+[Releases](https://github.com/Steph2CX/compagnon/releases/latest) :
+
+- **Linux** : `Compagnon-Linux-x86_64.AppImage`. Rends-la exécutable
+  (`chmod +x Compagnon-Linux-x86_64.AppImage`) puis lance-la. Si elle refuse de
+  démarrer, installe `libfuse2` (`sudo apt install libfuse2`).
+- **macOS** (12 ou plus récent, Intel ou Apple Silicon) : `Compagnon-macOS.dmg`. Glisse
+  Compagnon dans Applications. L'appli n'est pas signée par Apple : la première fois,
+  macOS la bloque. Ouvre alors Réglages Système → Confidentialité et sécurité →
+  « Ouvrir quand même », ou tape `xattr -dr com.apple.quarantine /Applications/Compagnon.app`.
+
+## Compiler soi-même
 
 Dépendances (Debian, Ubuntu, Kubuntu…) :
 
